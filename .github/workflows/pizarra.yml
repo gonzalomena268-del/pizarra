@@ -1,0 +1,64 @@
+# Actualiza los datos, recalcula los pronósticos y publica Pizarra en GitHub Pages. Gratis en repositorios públicos.
+name: Actualizar Pizarra
+on:
+  schedule:
+    - cron: "17 */3 * * *"
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths-ignore: ["registro/**", "**.md"]
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+concurrency:
+  group: pizarra
+  cancel-in-progress: false
+jobs:
+  publicar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12", cache: pip }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: frontend/package-lock.json }
+      - run: pip install -q -r requirements.txt
+      - name: Compilar la interfaz
+        working-directory: frontend
+        env:
+          VITE_STATIC: "1"
+          VITE_BASE: /${{ github.event.repository.name }}/
+        run: npm ci && npm run build && cp dist/index.html dist/404.html
+      - name: Recuperar la base de datos
+        uses: actions/cache/restore@v4
+        with:
+          path: data
+          key: datos-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: datos-
+      - name: Actualizar y calcular
+        working-directory: backend
+        env:
+          ODDS_API_KEY: ${{ secrets.ODDS_API_KEY }}
+          API_FOOTBALL_KEY: ${{ secrets.API_FOOTBALL_KEY }}
+          PYTHONUNBUFFERED: "1"
+        run: python -m futbol.publish ../frontend/dist/d
+      - name: Guardar la base de datos
+        uses: actions/cache/save@v4
+        with:
+          path: data
+          key: datos-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Guardar el registro de pronósticos
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add registro
+          git diff --cached --quiet || (git commit -qm "Pronósticos registrados" && git pull -q --rebase && git push -q)
+      - uses: actions/upload-pages-artifact@v3
+        with: { path: frontend/dist }
+      - uses: actions/deploy-pages@v4
+        id: deploy

@@ -1,0 +1,43 @@
+@import "tailwindcss";
+@import "@fontsource-variable/archivo/wdth.css";
+
+@theme {
+  --color-bg: #000000;
+  --color-panel: #161818;
+  --color-raise: #222525;
+  --color-line: #313636;
+  --color-ink: #eef1ef;
+  --color-soft: #b9c1bd;
+  --color-mute: #8f9995;
+  --color-pitch: #2f9e62;
+  --color-grass: #6fcf97;
+  --color-turf: #12301f;
+  --color-draw: #66706c;
+  --color-chalk: #d5dbd8;
+  --color-warn: #e0b04c;
+  --color-miss: #ee8375;
+  --font-sans: "Archivo Variable", system-ui, sans-serif;
+}
+
+html { background: #000; color: var(--color-ink); -webkit-text-size-adjust: 100%; scrollbar-color: #3a4040 transparent; }
+body { font-family: var(--font-sans); font-size: 15px; line-height: 1.5; min-height: 100dvh; -webkit-tap-highlight-color: transparent; overscroll-behavior-y: none; }
+h1, h2, h3, .wide { font-stretch: 112%; text-wrap: balance; }
+h1 { font-size: 1.75rem; line-height: 1.12; font-weight: 680; letter-spacing: -0.015em; }
+h2 { font-size: 1.125rem; line-height: 1.25; font-weight: 650; }
+h3 { font-size: 0.975rem; line-height: 1.3; font-weight: 620; }
+.num, table { font-variant-numeric: tabular-nums; }
+.narrow { font-stretch: 84%; }
+button, a, select, summary { touch-action: manipulation; }
+button, summary, select { cursor: pointer; }
+button:disabled { cursor: not-allowed; }
+:focus-visible { outline: 2px solid var(--color-grass); outline-offset: 2px; border-radius: 6px; }
+input, select { font-size: 16px; }
+details > summary { list-style: none; }
+details > summary::-webkit-details-marker { display: none; }
+.scroll-x { overflow-x: auto; -webkit-overflow-scrolling: touch; scrollbar-width: thin; }
+.no-bar { scrollbar-width: none; } .no-bar::-webkit-scrollbar { display: none; }
+@media (min-width: 768px) { h1 { font-size: 2.125rem; } input, select { font-size: 15px; } }
+@media (prefers-reduced-motion: no-preference) {
+  .drawer { animation: up .22s ease-out; } @keyframes up { from { transform: translateY(24px); opacity: 0; } }
+  .pulse { animation: pulse 1.6s ease-in-out infinite; } @keyframes pulse { 50% { opacity: .35; } }
+}

@@ -1,0 +1,22 @@
+services:
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: pizarra
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Define DB_PASSWORD en el archivo .env}
+      POSTGRES_DB: pizarra
+    volumes: [pg:/var/lib/postgresql/data]
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -U pizarra"], interval: 5s, retries: 20 }
+    restart: unless-stopped
+  app:
+    build: .
+    depends_on: { db: { condition: service_healthy } }
+    environment:
+      DATABASE_URL: postgresql://pizarra:${DB_PASSWORD}@db:5432/pizarra
+      SIGNUP_CODE: ${SIGNUP_CODE:?Define SIGNUP_CODE en el archivo .env}
+      ODDS_API_KEY: ${ODDS_API_KEY:-}
+      API_FOOTBALL_KEY: ${API_FOOTBALL_KEY:-}
+    ports: ["8000:8000"]
+    volumes: [data:/data]
+    restart: unless-stopped
+volumes: { pg: {}, data: {} }

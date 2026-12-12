@@ -1,0 +1,276 @@
+"""Apuestas simples, ranking diario y combinadas."""
+from __future__ import annotations
+
+from datetime import timedelta
+from math import log
+
+import numpy as np
+import pandas as pd
+from sqlalchemy import select
+
+from ..config import COMPS
+from ..db import Match, now, session
+from .analysis import h2h, market_rows, match_dict, reasons, risks, team_profile
+from .markets import GROUPS, MARKETS, hits, label
+from .state import NSIM, STATE
+
+CATS = {"conservadora": "Conservadora", "equilibrada": "Equilibrada", "riesgo": "Riesgo elevado", "valor": "Posible valor"}
+DEFAULT = {"fav_comps": [], "fav_teams": [], "markets": list(MARKETS), "comps": list(COMPS), "min_odds": 1.15, "max_odds": 15.0, "max_risk": "alto", "legs": 4,
+           "es_only": True, "notify": True, "limits": {"day": None, "week": None, "month": None}}
+MIN_CONF = {"bajo": 65, "medio": 50, "alto": 0}
+
+
+def prefs(user):
+    s = {**DEFAULT, **((user.settings if user else None) or {})}
+    s["limits"] = {**DEFAULT["limits"], **(s.get("limits") or {})}
+    return s
+
+
+def upcoming(s, start, end, comps=None):
+    q = select(Match).where(Match.kickoff >= start, Match.kickoff < end, Match.status == "scheduled", Match.kickoff > now()).order_by(Match.kickoff)
+    if comps is not None:
+        q = q.where(Match.comp.in_(comps))
+    return s.scalars(q).all()
+
+
+def rows_for(s, ms, uid, pf):
+    """Selecciones de cada partido con datos suficientes."""
+    out, skipped = [], []
+    for m in ms:
+        odds = STATE.odds(s, m.id, uid)
+        c = STATE.core(m.id, odds)
+        if not c or not c["enough"]:
+            skipped.append(m.id)
+            continue
+        md = match_dict(m)
+        for x in market_rows(c, odds, pf["es_only"]):
+            x["match"] = md; x["label"] = label(x["market"], x["sel"], md["home"]["name"], md["away"]["name"]); x["market_name"] = MARKETS[x["market"]][0]
+            x["_c"] = c; x["_m"] = m
+            out.append(x)
+    return out, skipped
+
+
+def explain(s, xs):
+    """Añade argumentos y riesgos (solo a lo que se va a mostrar)."""
+    prof = {}
+    for x in xs:
+        m, c = x["_m"], x["_c"]
+        if m.id not in prof:
+            b = pd.Timestamp(m.kickoff)
+            prof[m.id] = (team_profile(m.home_id, m.comp, b), team_profile(m.away_id, m.comp, b), h2h(m.home_id, m.away_id, b))
+        hp, ap, h2 = prof[m.id]
+        x["reasons"] = reasons(x["market"], x["sel"], c, x["prob"], hp, ap, h2)
+        x["risks"] = risks(x["market"], x["sel"], c, x["prob"], x["confidence"], hp, ap, None, None, x["odds_age_h"])
+    return xs
+
+
+def clean(x):
+    return {k: v for k, v in x.items() if not k.startswith("_")}
+
+
+def allowed(x, pf, need_odds=False):
+    if x["market"] not in pf["markets"] or x["confidence"]["score"] < MIN_CONF.get(pf["max_risk"], 0):
+        return False
+    if x["odds"] is None:
+        return not need_odds
+    return pf["min_odds"] <= x["odds"] <= pf["max_odds"]
+
+
+def category(x):
+    p, ev = x["prob"], x["ev"]
+    cats = []
+    if 0.62 <= p <= 0.93 and x["confidence"]["level"] != "Baja" and (ev is None or ev > -0.08):
+        cats.append("conservadora")
+    if ev is not None and 0.42 <= p < 0.68 and ev > -0.05:
+        cats.append("equilibrada")
+    if ev is not None and p < 0.42 and ev > -0.05:
+        cats.append("riesgo")
+    if ev is not None and ev >= 0.01 and x["confidence"]["level"] != "Baja":
+        cats.append("valor")
+    return cats
+
+
+def singles(s, ms, user=None, per_match=1):
+    pf = prefs(user)
+    rows, skipped = rows_for(s, ms, user.id if user else None, pf)
+    res = {}
+    for cat in CATS:
+        best = {}
+        for x in rows:
+            if not allowed(x, pf) or cat not in category(x):
+                continue
+            # con cuota real primero; después, probabilidad o valor según la categoría
+            key = ((x["odds"] is not None, x["prob"] * (0.5 + x["confidence"]["score"] / 200)) if cat == "conservadora" else (True, x["ev"]))
+            best.setdefault(x["match"]["id"], []).append((key, x))
+        ch = [x for v in best.values() for _, x in sorted(v, key=lambda q: q[0], reverse=True)[:per_match]]
+        ch.sort(key=lambda x: x["prob"] if cat == "conservadora" else x["ev"], reverse=True)
+        res[cat] = [clean(x) for x in explain(s, [dict(x) for x in ch[:25]])]
+    return {"categories": res, "names": CATS, "matches": len(ms), "analyzed": len(ms) - len(skipped), "skipped": skipped}
+
+
+def score(x):
+    ev = float(np.clip((x["ev"] + 0.06) / 0.09, 0, 1))
+    c = x["confidence"]
+    width = x["range"][1] - x["range"][0]
+    parts = {"Probabilidad": round(25 * x["prob"], 1), "Valor esperado": round(35 * ev, 1), "Calidad de datos": round(15 * c["data"], 1),
+             "Fiabilidad histórica": round(15 * c["reliability"], 1), "Estabilidad": round(10 * max(0, 1 - width / 0.3), 1)}
+    return round(sum(parts.values()), 1), parts
+
+
+def ranking(s, ms, user=None, n=10):
+    pf = prefs(user)
+    rows, skipped = rows_for(s, ms, user.id if user else None, pf)
+    xs = [x for x in rows if allowed(x, pf, True) and x["confidence"]["level"] != "Baja" and x["ev"] > -0.06]
+    for x in xs:
+        x["score"], x["score_parts"] = score(x)
+    xs.sort(key=lambda x: -x["score"])
+    seen, out = set(), []
+    for x in xs:
+        if x["match"]["id"] in seen:
+            continue
+        seen.add(x["match"]["id"]); out.append(x)
+        if len(out) == n:
+            break
+    return {"items": [clean(x) for x in explain(s, out)], "matches": len(ms), "analyzed": len(ms) - len(skipped), "positive": sum(x["ev"] > 0 for x in out)}
+
+
+# ------------------------------------------------------------------ combinadas
+MODES = {
+    "conservadora": {"name": "Conservadora", "legs": (2, 3), "p": (0.62, 0.93), "odds": (1.7, 3.2), "conf": 50},
+    "equilibrada": {"name": "Equilibrada", "legs": (3, 4), "p": (0.42, 0.85), "odds": (4.0, 9.0), "conf": 50},
+    "alta": {"name": "Cuota alta", "legs": (4, 6), "p": (0.28, 0.75), "odds": (15.0, 45.0), "conf": 45},
+}
+
+
+def joint(legs):
+    """Probabilidad conjunta. legs: [(core, market, sel, prob)] agrupables por partido (mismo core).
+
+    Mismo partido: se cuenta en la simulación conjunta de goles, córneres y tarjetas.
+    Partidos distintos: se tratan como independientes; el rango recoge el error de modelo.
+    """
+    by = {}
+    for c, mk, sl, p in legs:
+        by.setdefault(id(c), (c, []))[1].append((mk, sl, p))
+    total, groups, rng = 1.0, [], np.random.default_rng(11)
+    noise = np.ones(4000)
+    for c, ls in by.values():
+        if len(ls) == 1:
+            pj = ls[0][2]
+        else:
+            mask = np.ones(NSIM, bool); naive = 1.0
+            for mk, sl, p in ls:
+                mask &= hits(mk, sl, c["sims"]); naive *= p
+            pj = float(mask.mean())
+            groups.append({"legs": [(a, b) for a, b, _ in ls], "naive": round(naive, 4), "joint": round(pj, 4)})
+        total *= pj
+        sd = max(STATE.sd_for(c, mk) for mk, _, _ in ls)
+        q = min(max(pj, 1e-4), 1 - 1e-4)
+        noise *= 1 / (1 + np.exp(-(log(q / (1 - q)) + sd * rng.standard_normal(4000))))
+    return total, [float(np.quantile(noise, 0.1)), float(np.quantile(noise, 0.9))], groups
+
+
+def risk_level(p):
+    return "Moderado" if p >= 0.45 else "Alto" if p >= 0.2 else "Muy alto" if p >= 0.05 else "Extremo"
+
+
+def describe(s, xs):
+    """Ficha completa de una combinada a partir de sus selecciones."""
+    p, rg, groups = joint([(x["_c"], x["market"], x["sel"], x["prob"]) for x in xs])
+    naive = float(np.prod([x["prob"] for x in xs]))
+    missing = [x["label"] for x in xs if x["odds"] is None]
+    same = len({x["match"]["id"] for x in xs}) < len(xs)
+    total = None if missing or same else round(float(np.prod([x["odds"] for x in xs])), 2)
+    cors = []
+    for g in groups:
+        x0 = [x for x in xs if (x["market"], x["sel"]) in g["legs"]]
+        d = g["joint"] / g["naive"] - 1 if g["naive"] else 0
+        cors.append({"match": f"{x0[0]['match']['home']['name']} - {x0[0]['match']['away']['name']}", "legs": [x["label"] for x in x0], "joint": g["joint"], "naive": g["naive"],
+                     "text": ("No pueden cumplirse a la vez." if g["joint"] < 1e-4 else f"Correlación {'positiva' if d > 0.02 else 'negativa' if d < -0.02 else 'casi nula'}: juntas aciertan un {100 * g['joint']:.1f}\u00a0% de las veces, frente al {100 * g['naive']:.1f}\u00a0% si fueran independientes.".replace(".", ",").replace("independientes,", "independientes."))})
+    comps = {}
+    for x in xs:
+        comps.setdefault((x["match"]["comp"]["name"], x["market"]), set()).add(x["match"]["id"])
+    notes = []
+    for (cn, mk), ids in comps.items():
+        if len(ids) >= 3:
+            notes.append(f"{len(ids)} selecciones del mismo tipo ({MARKETS[mk][0].lower()}) en {cn}: si el modelo se equivoca con esa liga, fallan juntas.")
+    out = {"legs": [clean(x) for x in explain(s, [dict(x) for x in xs])], "prob": round(p, 4), "range": [round(rg[0], 4), round(rg[1], 4)], "naive": round(naive, 4), "odds": total,
+           "fair": round(1 / p, 2) if p > 1e-4 else None, "implied": round(1 / total, 4) if total else None, "ev": round((1 + float(np.prod([1 + x["ev"] for x in xs])) - 1) - 1, 4) if total else None, "ev_raw": round(p * total - 1, 4) if total else None, "risk": risk_level(p),
+           "correlations": cors, "notes": notes, "odds_note": ("Con varias selecciones del mismo partido, la casa fija su propia cuota: no es el producto de las individuales." if same else
+                                                               f"Falta la cuota de: {', '.join(missing)}." if missing else None)}
+    return out
+
+
+def search(xs, lo, hi, n_min, n_max, k=3, width=900):
+    """Búsqueda por haz: maximiza la probabilidad conjunta dentro del rango de cuota, una selección por partido."""
+    by = {}
+    for x in xs:
+        by.setdefault(x["match"]["id"], []).append(x)
+    beams = [(0.0, 0.0, ())]
+    for opts in by.values():
+        # conserva solo selecciones no dominadas (más cuota y más probabilidad)
+        opts = sorted(opts, key=lambda x: -x["odds"]); fr, bp = [], -1
+        for x in opts:
+            if x["prob"] > bp:
+                fr.append(x); bp = x["prob"]
+        new = list(beams)
+        for lo_, lp, ch in beams:
+            if len(ch) >= n_max:
+                continue
+            for x in fr:
+                o = lo_ + log(x["odds"])
+                if o <= log(hi) + 1e-9:
+                    new.append((o, lp + log(x["prob"]), ch + (x,)))
+        # poda por casilla (nº selecciones, cuota): mejores probabilidades
+        cells = {}
+        for b in new:
+            cells.setdefault((len(b[2]), round(b[0] / 0.08)), []).append(b)
+        beams = [b for v in cells.values() for b in sorted(v, key=lambda q: -q[1])[:4]]
+        if len(beams) > width:
+            beams = sorted(beams, key=lambda q: -(q[0] + q[1]))[:width]
+    ok = [b for b in beams if n_min <= len(b[2]) <= n_max and b[0] >= log(lo) - 1e-9]
+    ok.sort(key=lambda b: -(b[0] + b[1]) - 0.15 * b[1])   # valor esperado primero, probabilidad como desempate
+    res = []
+    for b in ok:
+        ids = {(x["match"]["id"], x["market"], x["sel"]) for x in b[2]}
+        if all(len(ids & r[0]) <= max(len(ids) // 2, 1) for r in res):
+            res.append((ids, list(b[2])))
+        if len(res) == k:
+            break
+    return [r[1] for r in res]
+
+
+def combos(s, ms, user=None, mode="conservadora", k=3, custom=None):
+    pf = prefs(user)
+    rows, skipped = rows_for(s, ms, user.id if user else None, pf)
+    if mode == "personalizada":
+        c = custom or {}
+        mk = [m for m in (c.get("markets") or pf["markets"]) if m in MARKETS]
+        t = max(float(c.get("target") or 5), 1.2); n = int(np.clip(int(c.get("max_legs") or pf["legs"]), 2, 12))
+        cfg = {"name": "Personalizada", "legs": (2, n), "p": (0.05, 0.97), "odds": (t * 0.9, t * 1.2), "conf": 0}
+        xs = [x for x in rows if x["market"] in mk and x["odds"]]
+    else:
+        cfg = dict(MODES[mode]); xs = [x for x in rows if allowed(x, pf, True)]
+        if mode == "conservadora":
+            cfg["legs"] = (2, min(3, max(2, pf["legs"])))
+    xs = [x for x in xs if x["odds"] and cfg["p"][0] <= x["prob"] <= cfg["p"][1] and x["confidence"]["score"] >= cfg["conf"] and (mode == "personalizada" or x["ev"] > -0.08)]
+    found = search(xs, *cfg["odds"], *cfg["legs"], k=k)
+    why = None
+    if not found:
+        n = len({x["match"]["id"] for x in xs})
+        why = (f"Solo {n} partido(s) tienen selecciones con cuota real que cumplen los criterios; hacen falta al menos {cfg['legs'][0]}." if n < cfg["legs"][0]
+               else f"No hay ninguna combinación con cuota total entre {cfg['odds'][0]:.1f} y {cfg['odds'][1]:.1f} que cumpla los criterios. Añade partidos, mercados o selecciones.".replace(".", ",", 2))
+    return {"mode": mode, "name": cfg["name"], "criteria": {"legs": cfg["legs"], "odds": [round(x, 2) for x in cfg["odds"]], "min_prob": cfg["p"][0]}, "items": [describe(s, f) for f in found], "why_none": why,
+            "matches": len(ms), "analyzed": len(ms) - len(skipped), "candidates": len(xs)}
+
+
+def evaluate(s, sels, user=None):
+    """Evalúa una combinada construida a mano: [{match_id, market, sel}]."""
+    pf = prefs(user)
+    ids = list({int(x["match_id"]) for x in sels})
+    ms = [m for m in (s.get(Match, i) for i in ids) if m and m.status == "scheduled" and m.kickoff > now()]
+    rows, _ = rows_for(s, ms, user.id if user else None, pf)
+    ix = {(x["match"]["id"], x["market"], x["sel"]): x for x in rows}
+    xs = [ix.get((int(x["match_id"]), x["market"], x["sel"])) for x in sels]
+    if any(x is None for x in xs):
+        return None
+    return describe(s, xs)
