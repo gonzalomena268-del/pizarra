@@ -8,11 +8,11 @@ import unicodedata
 from collections import Counter, defaultdict
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 from ..config import COMPS, CUPS, LEAGUES
-from ..db import Match, Team, kv_get, kv_set, now, session
-from .footballdata import current_season
+from ..db import Match, Odd, Team, kv_get, kv_set, now, session
+from .footballdata import current_season, upsert_odds
 from .http import get
 
 NAME = "ESPN"
@@ -47,6 +47,33 @@ def _status(st):
     return {"pre": "scheduled", "in": "live", "post": "finished"}.get(state, "scheduled")
 
 
+def _dec(x):
+    """Cuota americana a decimal."""
+    try:
+        v = float(str(x).replace("EVEN", "100"))
+    except ValueError:
+        return None
+    return round(1 + (v / 100 if v > 0 else 100 / -v), 3) if abs(v) >= 100 else None
+
+
+def parse_odds(c):
+    """Cuotas de DraftKings que ESPN adjunta al calendario: resultado final y la línea principal de goles."""
+    o = next((x for x in c.get("odds") or [] if x), None)
+    if not o:
+        return []
+    last = lambda d, *ks: _dec((((d or {}).get(ks[0]) or {}).get("close") or {}).get("odds"))
+    ml, out = o.get("moneyline"), []
+    p = [last(ml, k) for k in ("home", "draw", "away")]
+    if all(p) and 1 < sum(1 / v for v in p) < 1.2:
+        out += [("1X2", s, v) for s, v in zip("1X2", p)]
+    tt = o.get("total") or {}
+    ln = [str(((tt.get(k) or {}).get("close") or {}).get("line") or "")[1:] for k in ("over", "under")]
+    q = [last(tt, k) for k in ("over", "under")]
+    if ln[0] == ln[1] and ln[0] in ("1.5", "2.5", "3.5") and all(q) and 1 < sum(1 / v for v in q) < 1.2:
+        out += [("OU" + ln[0], s, v) for s, v in zip(("over", "under"), q)]
+    return out
+
+
 def parse(e):
     c = e["competitions"][0]
     sides = {x["homeAway"]: x for x in c["competitors"]}
@@ -64,6 +91,7 @@ def parse(e):
         out[k + "g"] = int(x["score"]) if st in ("live", "finished") and str(x.get("score", "")).isdigit() else None
         stt = {q["name"]: q.get("displayValue") for q in x.get("statistics") or []}
         out[k + "stats"] = stt
+    out["odds"] = parse_odds(c) if st == "scheduled" else []
     goals = []
     for d in c.get("details") or []:
         if d.get("scoringPlay") and not d.get("shootout"):
@@ -95,12 +123,21 @@ def _months(a, b):
         y, m = (y + 1, 1) if m == 12 else (y, m + 1)
 
 
-def map_teams(div, events):
+def absorb(s, old, new):
+    """Une un equipo duplicado: sus partidos de copa pasan al equipo con historial de liga."""
+    from ..db import Appearance
+    for col in (Match.home_id, Match.away_id, Appearance.team_id):
+        s.execute(update(col.class_).where(col == old).values({col.key: new}))
+    s.delete(s.get(Team, old)); s.flush()
+
+
+def map_teams(div, events, season=None):
     """Vincula equipos de ambas fuentes por coincidencia de fecha, lado y marcador; el nombre solo desempata."""
-    cur = current_season()
+    cur = season or current_season()
     with session() as s:
         teams = {t.id: t for t in s.scalars(select(Team))}
         used = {t.espn_id: t.id for t in teams.values() if t.espn_id}
+        loose = {e: i for e, i in used.items() if not teams[i].fd_name}   # equipos que solo habían llegado por las copas
         ms = s.scalars(select(Match).where(Match.comp == div, Match.season == cur, Match.source == "football-data.co.uk")).all()
         by_day = defaultdict(list)
         for e in events:
@@ -119,14 +156,16 @@ def map_teams(div, events):
             if teams[f].espn_id:
                 continue
             for eid, x in info.items():
-                if eid in used:
+                if eid in used and not (eid in loose and votes[(f, eid)] >= 3):
                     continue
                 cand.append((votes[(f, eid)] + 4 * similar(teams[f].fd_name, x[1]), f, eid))
         done = set()
         for sc, f, eid in sorted(cand, reverse=True):
-            if f in done or eid in used or sc < 3:
+            if f in done or (eid in used and eid not in loose) or sc < 3:
                 continue
             t, x = teams[f], info[eid]
+            if eid in loose:
+                absorb(s, loose.pop(eid), f)
             t.espn_id, t.name, t.logo = eid, x[1], x[2]
             used[eid] = f; done.add(f)
         return [teams[f].fd_name for f in fd if not teams[f].espn_id]
@@ -192,6 +231,12 @@ def upsert(comp, events):
                     if hv and av and hv.isdigit() and av.isdigit() and int(hv) + int(av) > 0:
                         setattr(m, "h" + f, int(hv)); setattr(m, "as_" if f == "s" else "a" + f, int(av))
                         m.stats_source = NAME; m.stats_at = now()
+            if e["odds"] and m.status == "scheduled":
+                s.flush(); at = now()
+                for mk, sl, v in e["odds"]:
+                    upsert_odds(s, m.id, "DraftKings", mk, sl, v, NAME, at)
+                # si la casa mueve la línea de goles, la anterior deja de estar vigente
+                s.execute(update(Odd).where(Odd.match_id == m.id, Odd.book == "DraftKings", Odd.source == NAME, Odd.current.is_(True), Odd.market.like("OU%"), Odd.market.notin_([x[0] for x in e["odds"]])).values(current=False))
             m.updated_at = now()
             n += 1
     return n
@@ -199,7 +244,7 @@ def upsert(comp, events):
 
 def dedupe():
     """Une el mismo partido de liga llegado por las dos fuentes con fechas distintas."""
-    from ..db import Odd, Prediction
+    from ..db import Prediction
     n = 0
     with session() as s:
         seen = {}
@@ -232,9 +277,10 @@ def sync_season(comps=None, log=print, ahead_days=45, back=None):
         try:
             ev = [e for mth in _months(start, now() + timedelta(days=ahead_days)) for e in scoreboard(c, mth)]
             if c in LEAGUES:
-                missing = map_teams(c, [e for e in ev if current_season(e["ko"]) == cur])
-                if missing:
-                    log(f"  {c}: sin vincular {missing}")
+                for ss in sorted({current_season(e["ko"]) for e in ev}, reverse=True):
+                    missing = map_teams(c, [e for e in ev if current_season(e["ko"]) == ss], ss)
+                    if missing:
+                        log(f"  {c} {ss}: sin vincular {missing}")
             total += upsert(c, ev)
             log(f"ESPN {c}: {len(ev)} partidos")
         except Exception as e:
@@ -304,7 +350,7 @@ def summary(m):
     d = r.json()
     line = {}
     for t in d.get("rosters") or []:
-        ps = [{"name": p["athlete"]["displayName"], "num": p.get("jersey"), "pos": (p.get("position") or {}).get("abbreviation"),
+        ps = [{"id": p["athlete"].get("id"), "name": p["athlete"]["displayName"], "num": p.get("jersey"), "pos": (p.get("position") or {}).get("abbreviation"),
                "starter": bool(p.get("starter"))} for p in t.get("roster") or []]
         if ps:
             line[t["homeAway"]] = {"formation": t.get("formation"), "players": ps}

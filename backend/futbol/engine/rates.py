@@ -16,7 +16,8 @@ from ..config import COMPS, LEAGUES
 from .frame import team_leagues
 
 PARAMS = {"half_life": 240.0, "goal_w": 0.5, "alpha": 6.0e-5, "window": 1100.0,
-          "corners": {"alpha": 1.2e-2, "half_life": 300.0}, "cards": {"alpha": 6.0e-3, "half_life": 240.0}}
+          "corners": {"alpha": 1.2e-2, "half_life": 300.0}, "cards": {"alpha": 6.0e-3, "half_life": 240.0},
+          "fouls": {"alpha": 6.0e-3, "half_life": 240.0}, "shots": {"alpha": 6.0e-3, "half_life": 240.0}, "sot": {"alpha": 6.0e-3, "half_life": 240.0}}
 
 
 class Rates:
@@ -59,6 +60,7 @@ class Rates:
         self.y["goals"] = np.clip(w * g + (1 - w) * q, 0, None)
         self.y["corners"] = np.stack([df.hc, df.ac], 1).astype(float)
         self.y["cards"] = np.stack([df.hy + df.hr, df.ay + df.ar], 1).astype(float)
+        self.y["fouls"] = np.stack([df.hf, df.af], 1).astype(float); self.y["shots"], self.y["sot"] = sh, sot
         self.models = {k: PoissonRegressor(alpha=self.p.get(k, {}).get("alpha", self.p["alpha"]), solver="lbfgs", max_iter=1500, tol=1e-5, warm_start=True) for k in self.y}
 
     def fit(self, kind, asof):

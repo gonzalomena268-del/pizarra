@@ -28,7 +28,7 @@ El Mac debe estar encendido con Pizarra abierta. La conexión local no va cifrad
 3. En Actions > Actualizar Pizarra, pulsa «Run workflow». La primera vez tarda alrededor de media hora.
 4. Abre `https://tu-usuario.github.io/nombre-del-repositorio/` en Safari > Compartir > Añadir a pantalla de inicio.
 
-Tus apuestas, cuotas manuales y ajustes se guardan solo en cada dispositivo (Configuración > Tus datos permite hacer una copia). El directo lo consulta el propio dispositivo. Los pronósticos quedan en `registro/pronosticos.csv`, con la fecha de cada uno en el historial de Git. Las claves opcionales se guardan en Settings > Secrets and variables > Actions, como `ODDS_API_KEY` y `API_FOOTBALL_KEY`.
+Tus apuestas, cuotas manuales y ajustes se guardan solo en cada dispositivo (Configuración > Tus datos permite hacer una copia). El directo lo consulta el propio dispositivo. Los pronósticos quedan en `registro/pronosticos.csv`, con la fecha de cada uno en el historial de Git. Las cuotas de DraftKings llegan con el calendario de ESPN, sin clave. Las claves opcionales se guardan en Settings > Secrets and variables > Actions, como `ODDS_API_KEY` y `API_FOOTBALL_KEY`.
 
 ### Otras formas de usarla fuera de casa
 
@@ -54,6 +54,8 @@ La primera carga en un servidor nuevo tarda unos 15 minutos. El servidor empieza
 | Calendario, directo, escudos, clasificación, posesión, minutos de gol, alineaciones oficiales | ESPN, interfaz pública **no oficial**: puede cambiar sin aviso | No |
 | Más operadores y cuotas más frecuentes | The Odds API | Sí, plan gratuito |
 | Lesiones, sanciones y cuotas de más mercados | API-Football | Sí, plan gratuito limitado |
+
+**Crear apuesta** (`/crear`) combina selecciones de un solo partido: faltas cometidas y recibidas, tiros, tiros a puerta, goles, asistencias y tarjetas de cada jugador, más los mercados del partido. Usa las estadísticas individuales de ESPN desde enero de 2026 (`sources/players.py`), reparte el total previsto de cada equipo entre sus jugadores (`engine/players.py`) y simula 40.000 partidos para la probabilidad conjunta (`engine/builder.py` y `frontend/src/sim.ts`). La primera descarga son unos 7.000 partidos. Las probabilidades suponen que el jugador es titular.
 
 Las claves se añaden en Configuración. Cada dato muestra fuente y fecha; si falta, se indica. Las cuotas con más de 24 horas se marcan como posiblemente desfasadas, y a los 4 días dejan de usarse. Comprueba siempre la cuota en la casa.
 

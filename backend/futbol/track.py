@@ -7,7 +7,8 @@ from types import SimpleNamespace
 
 from sqlalchemy import select
 
-from .db import Bet, BetResult, Match, Notification, Prediction, PredictionResult, User, now
+from .db import Appearance, Bet, BetResult, Match, Notification, Prediction, PredictionResult, User, now
+from .engine import builder
 from .engine.markets import settle
 from .engine.picks import allowed, category, prefs, rows_for, upcoming
 from .engine.state import STATE
@@ -70,8 +71,8 @@ def settle_all(s):
             else:
                 price = b.price or 0
                 for x, l in zip(st, b.legs):
-                    if x == "void" and l.get("odds"):
-                        price /= l["odds"]
+                    if x == "void":     # sin cuota propia (crear apuesta) se descuenta de forma aproximada con su probabilidad
+                        price = price / l["odds"] if l.get("odds") else max(price * l["prob"], 1.0)
                 s.add(BetResult(bet_id=b.id, won=True, returned=round((b.stake or 0) * price, 2)))
             n += 1
     s.flush()
@@ -84,6 +85,12 @@ def leg_state(s, l):
         return None
     if m.status == "postponed" and now() - m.kickoff > timedelta(days=3):
         return "void"
+    if builder.split(l["market"]):
+        if m.status != "finished":
+            return None
+        if s.scalar(select(Appearance.player_id).where(Appearance.match_id == m.id).limit(1)) is None:
+            return "void" if now() - m.kickoff > timedelta(days=4) else None     # la fuente no publicó los datos del jugador
+        return builder.settle(l["market"], s.get(Appearance, (m.id, builder.split(l["market"])[0])))
     return settle(l["market"], l["sel"], m)
 
 

@@ -14,8 +14,9 @@ from . import track
 from .config import COMPS, CUPS, DATA, ROOT
 from .db import KV, Match, User, kv_get, kv_set, now, session
 from .engine.state import STATE
-from .sources import espn, external, footballdata
+from .sources import espn, external, footballdata, players
 
+BATCH = 600      # partidos con datos de jugadores que se descargan en cada vuelta (None: todos)
 STATUS = {"phase": "iniciando", "busy": False, "error": None, "last_client": 0.0}
 _wake = threading.Event()
 _force = {"data": False}
@@ -56,6 +57,16 @@ def bootstrap():
     train(); mark("train"); mark("data"); mark("calendar")
 
 
+def sync_players():
+    """Datos por jugador. La primera vez son miles de partidos: se reparten en varias vueltas y después se entrena."""
+    STATUS["phase"] = "Descargando las estadísticas de los jugadores"
+    n = players.sync(log=lambda *_: None, limit=BATCH)
+    STATUS["backlog"] = BATCH is not None and n >= BATCH
+    if not STATUS["backlog"] and STATE.ready and not STATE.art["players"]:
+        train(); mark("train")
+    return n
+
+
 def after_data():
     STATUS["phase"] = "Recalculando pronósticos"
     STATE.refit()
@@ -69,12 +80,15 @@ def odds_comps(s):
     """Competiciones a consultar con clave: las favoritas o, si no hay, las cinco grandes y Champions."""
     fav = {c for u in s.scalars(select(User)) for c in ((u.settings or {}).get("fav_comps") or [])}
     soon = set(s.scalars(select(Match.comp).where(Match.status == "scheduled", Match.kickoff.between(now(), now() + timedelta(days=3))).distinct()))
-    return [c for c in (fav or {"SP1", "E0", "I1", "D1", "F1", "UCL"}) if c in soon]
+    return [c for c in (fav or {"SP1", "E0", "I1", "D1", "F1", "UCL"}) if c in soon][:8]
 
 
 def tick():
     if not (DATA / "model.joblib").exists():
         bootstrap(); after_data()
+    if not STATE.ready and not STATE.refit():
+        STATUS["phase"] = "Entrenando los modelos con las últimas mejoras"
+        train(); mark("train")
     if not STATE.ready:
         after_data()
     if age("data") > 3 * 3600 or _force["data"]:
@@ -86,12 +100,16 @@ def tick():
         step("espn", lambda: espn.sync_season(log=lambda *_: None, back=None if full else now() - timedelta(days=4), ahead_days=45 if full else 10))
         if full:
             mark("calendar")
-        if external.key("oddsapi"):
+        if external.key("oddsapi") and age("oddsapi") > 20 * 3600:     # el plan gratuito da 500 consultas al mes y cada liga gasta 2
+            mark("oddsapi")
             with session() as s:
                 cs = odds_comps(s)
             for c in cs:
                 step("oddsapi", lambda c=c: external.odds_api(c))
+        step("players", sync_players)
         mark("data"); after_data()
+    elif STATUS.get("backlog"):
+        step("players", sync_players); after_data()
     if age("train") > 7 * 86400:
         STATUS["phase"] = "Reentrenando los modelos con los últimos resultados"
         step("train", train); mark("train"); after_data()

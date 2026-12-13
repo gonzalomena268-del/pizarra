@@ -10,6 +10,7 @@ from sqlalchemy import select
 
 from ..config import COMPS
 from ..db import Match, now, session
+from . import builder
 from .analysis import h2h, market_rows, match_dict, reasons, risks, team_profile
 from .markets import GROUPS, MARKETS, hits, label
 from .state import NSIM, STATE
@@ -54,6 +55,8 @@ def explain(s, xs):
     """Añade argumentos y riesgos (solo a lo que se va a mostrar)."""
     prof = {}
     for x in xs:
+        if "reasons" in x:
+            continue
         m, c = x["_m"], x["_c"]
         if m.id not in prof:
             b = pd.Timestamp(m.kickoff)
@@ -143,27 +146,31 @@ MODES = {
 
 
 def joint(legs):
-    """Probabilidad conjunta. legs: [(core, market, sel, prob)] agrupables por partido (mismo core).
+    """Probabilidad conjunta. legs: [(core, market, sel, prob[, rango, jugadores])] agrupables por partido (mismo core).
 
     Mismo partido: se cuenta en la simulación conjunta de goles, córneres y tarjetas.
     Partidos distintos: se tratan como independientes; el rango recoge el error de modelo.
     """
     by = {}
-    for c, mk, sl, p in legs:
-        by.setdefault(id(c), (c, []))[1].append((mk, sl, p))
+    for c, mk, sl, p, *o in legs:
+        by.setdefault(id(c), (c, []))[1].append((mk, sl, p, *(o or (None, None))))
     total, groups, rng = 1.0, [], np.random.default_rng(11)
     noise = np.ones(4000)
     for c, ls in by.values():
         if len(ls) == 1:
             pj = ls[0][2]
         else:
-            mask = np.ones(NSIM, bool); naive = 1.0
-            for mk, sl, p in ls:
-                mask &= hits(mk, sl, c["sims"]); naive *= p
+            mask = np.ones(NSIM, bool); naive = fix = 1.0
+            b = next((x[4] for x in ls if x[4]), None); sims = builder.sample(c, b, {q[0] for x in ls if (q := builder.split(x[0]))}, c["id"]) if b else None
+            for mk, sl, p, _, pb in ls:
+                h = builder.mask(sims, mk) if pb else hits(mk, sl, c["sims"])
+                mask &= h; naive *= p; fix *= p / max(float(h.mean()), 1e-4)
             pj = float(mask.mean())
-            groups.append({"legs": [(a, b) for a, b, _ in ls], "naive": round(naive, 4), "joint": round(pj, 4)})
+            if b:     # la simulación aporta la relación entre selecciones; cada probabilidad suelta es la ya calibrada
+                pj = min(pj * fix, min(x[2] for x in ls))
+            groups.append({"legs": [(x[0], x[1]) for x in ls], "naive": round(naive, 4), "joint": round(pj, 4)})
         total *= pj
-        sd = max(STATE.sd_for(c, mk) for mk, _, _ in ls)
+        sd = max((log(r[1] / (1 - r[1])) - log(p / (1 - p))) / 1.28 if pb else STATE.sd_for(c, mk) for mk, _, p, r, pb in ls)
         q = min(max(pj, 1e-4), 1 - 1e-4)
         noise *= 1 / (1 + np.exp(-(log(q / (1 - q)) + sd * rng.standard_normal(4000))))
     return total, [float(np.quantile(noise, 0.1)), float(np.quantile(noise, 0.9))], groups
@@ -175,7 +182,7 @@ def risk_level(p):
 
 def describe(s, xs):
     """Ficha completa de una combinada a partir de sus selecciones."""
-    p, rg, groups = joint([(x["_c"], x["market"], x["sel"], x["prob"]) for x in xs])
+    p, rg, groups = joint([(x["_c"], x["market"], x["sel"], x["prob"], x["range"], x.get("_b")) for x in xs])
     naive = float(np.prod([x["prob"] for x in xs]))
     missing = [x["label"] for x in xs if x["odds"] is None]
     same = len({x["match"]["id"] for x in xs}) < len(xs)
@@ -188,11 +195,11 @@ def describe(s, xs):
                      "text": ("No pueden cumplirse a la vez." if g["joint"] < 1e-4 else f"Correlación {'positiva' if d > 0.02 else 'negativa' if d < -0.02 else 'casi nula'}: juntas aciertan un {100 * g['joint']:.1f}\u00a0% de las veces, frente al {100 * g['naive']:.1f}\u00a0% si fueran independientes.".replace(".", ",").replace("independientes,", "independientes."))})
     comps = {}
     for x in xs:
-        comps.setdefault((x["match"]["comp"]["name"], x["market"]), set()).add(x["match"]["id"])
+        comps.setdefault((x["match"]["comp"]["name"], x["market_name"]), set()).add(x["match"]["id"])
     notes = []
     for (cn, mk), ids in comps.items():
         if len(ids) >= 3:
-            notes.append(f"{len(ids)} selecciones del mismo tipo ({MARKETS[mk][0].lower()}) en {cn}: si el modelo se equivoca con esa liga, fallan juntas.")
+            notes.append(f"{len(ids)} selecciones del mismo tipo ({mk.lower()}) en {cn}: si el modelo se equivoca con esa liga, fallan juntas.")
     out = {"legs": [clean(x) for x in explain(s, [dict(x) for x in xs])], "prob": round(p, 4), "range": [round(rg[0], 4), round(rg[1], 4)], "naive": round(naive, 4), "odds": total,
            "fair": round(1 / p, 2) if p > 1e-4 else None, "implied": round(1 / total, 4) if total else None, "ev": round((1 + float(np.prod([1 + x["ev"] for x in xs])) - 1) - 1, 4) if total else None, "ev_raw": round(p * total - 1, 4) if total else None, "risk": risk_level(p),
            "correlations": cors, "notes": notes, "odds_note": ("Con varias selecciones del mismo partido, la casa fija su propia cuota: no es el producto de las individuales." if same else
@@ -269,6 +276,11 @@ def evaluate(s, sels, user=None):
     ids = list({int(x["match_id"]) for x in sels})
     ms = [m for m in (s.get(Match, i) for i in ids) if m and m.status == "scheduled" and m.kickoff > now()]
     rows, _ = rows_for(s, ms, user.id if user else None, pf)
+    for m in ms:
+        want = {x["market"] for x in sels if int(x["match_id"]) == m.id and builder.split(x["market"])}
+        if want:
+            odds = STATE.odds(s, m.id, user.id if user else None); b, _ = builder.build(s, m.id, odds)
+            rows += [{**x, "_c": STATE.core(m.id, odds), "_m": m, "_b": b} for x in (builder.rows(b, match_dict(m), want) if b else [])]
     ix = {(x["match"]["id"], x["market"], x["sel"]): x for x in rows}
     xs = [ix.get((int(x["match_id"]), x["market"], x["sel"])) for x in sels]
     if any(x is None for x in xs):

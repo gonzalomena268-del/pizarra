@@ -12,11 +12,11 @@ from sqlalchemy import select
 
 from ..config import BOOKS_ES, COMPS, DATA, LEAGUES
 from ..db import Match, Odd, Team, kv_get, now, session
-from . import frame
+from . import frame, players
 from .markets import MARKETS, RELIAB, hits
 from .matrix import N, count_pmf, devig, poisson_matrix, reconcile
 from .rates import Rates
-from .train import base_features, lg
+from .train import FORMAT, KIND, XG, adjusted, base_features, context, lg
 
 NSIM = 40000
 MIN_GAMES = 6
@@ -32,15 +32,20 @@ class State:
         f = DATA / "model.joblib"
         if not f.exists():
             return False
-        art = joblib.load(f)
+        try:
+            art = joblib.load(f)
+        except Exception:
+            art = {}
+        if art.get("format") != FORMAT:     # modelo de una versión anterior: hay que reentrenar
+            return False
         df, elo = frame.sequential(frame.load())
         R = Rates(df)
         t = now().timestamp() / 86400
         ix = np.flatnonzero((~df.done.to_numpy()) & (df.ts.to_numpy() > t - 0.5) & (df.ts.to_numpy() < t + 45))
-        for k, (a, b) in {"goals": ("lh", "la"), "corners": ("mch", "mca"), "cards": ("mkh", "mka")}.items():
+        for q, k, (a, b) in [(R, "goals", ("lh", "la")), (Rates(df, XG), "goals", ("xlh", "xla"))] + [(R, k, v) for k, v in KIND.items()]:
             df[a] = np.nan; df[b] = np.nan
             if len(ix):
-                p = R.fit(k, t).predict(k, ix)
+                p = q.fit(k, t).predict(k, ix)
                 df.loc[ix, a], df.loc[ix, b] = p[:, 0], p[:, 1]
         rows = {}
         if len(ix):
@@ -49,12 +54,15 @@ class State:
             pr = art["meta"].predict(up)
             for i, (_, r) in enumerate(up.iterrows()):
                 rows[int(r.id)] = {"row": r, "pr": {k: v[i] for k, v in pr.items()}}
+        apps = players.load() if art["players"] else None
+        shares = players.Shares(apps, t) if apps is not None and len(apps) else None
         with session() as s:
             rep = kv_get(s, "report", {})
             teams = {t.id: {"id": t.id, "name": t.name, "logo": t.logo, "league": t.league} for t in s.scalars(select(Team))}
         tl = frame.team_leagues(df)
         with self.lock:
             self.art, self.df, self.elo, self.rows, self.report, self.teams, self.tl = art, df, elo, rows, rep, teams, tl
+            self.apps, self.shares, self.builders = apps, shares, {}
             self.fitted = now(); self.cache = {}; self.ready = True
         return True
 
@@ -100,6 +108,13 @@ class State:
         b = art["meta"].blend(pr["F"][None], pr["Fo"][None], (m3 if m3 is not None else np.full(3, np.nan))[None],
                               np.array([mo[0] if mo is not None else np.nan]), pr["model"][None], np.array([pr["model_o"]]))
         fin, fo = b["final"][0], float(b["final_o"][0])
+        # córneres y tarjetas según el favoritismo, los goles previstos y el árbitro
+        o, e = art["refs"].get(row.referee or "", (0.0, 0.0)); ref = log((o + 60) / (e + 60))
+        cx = context(row.to_frame().T.astype({k: float for v in KIND.values() for k in v}), *(np.array([v]) for v in ((m3[0], m3[2]) if m3 is not None else (pr["model"][0], pr["model"][2]))), np.array([mo[0] if mo is not None else pr["model_o"]]), ref)
+        row = row.copy()
+        for k in ("corners", "cards"):
+            a, h = KIND[k]; f = float(adjusted(art["adj"], cx, k)[0]) / (row[a] + row[h])
+            row[a] *= f; row[h] *= f
         M0 = poisson_matrix(row.lh, row.la, art["rho"])
         M = reconcile(M0, fin, fo)[0]; Mm = reconcile(M0, pr["model"], pr["model_o"])[0]
         sims = self._sample(M, row, mid)
@@ -123,7 +138,7 @@ class State:
         sd3 = np.std([lg(np.asarray(c, float)) for c in comp], axis=0)
         sdo = float(np.std([lg(x) for x in [pr["pois_o"], pr["gb_o"]] + ([mo[0]] if mo is not None else [])]))
         out = {"M": M, "probs": probs, "sims": sims, "lh": float((M * ph).sum()), "la": float((M * pa).sum()), "raw_l": (float(row.lh), float(row.la)),
-               "mch": float(row.mch), "mca": float(row.mca), "mk": float(row.mkh + row.mka), "pmf": pmf,
+               "id": mid, "row": row, "ref": ref if e > 40 else None, "mch": float(row.mch), "mca": float(row.mca), "mk": float(row.mkh + row.mka), "pmf": pmf,
                "components": {"Poisson": pr["pois"], "Elo": pr["elo"], "Aprendizaje automático": pr["gb"], "Modelo propio": pr["model"], "Mercado sin margen": m3, "Estimación final": fin},
                "components_ou": {"Poisson": pr["pois_o"], "Aprendizaje automático": pr["gb_o"], "Modelo propio": pr["model_o"], "Mercado sin margen": mo[0] if mo is not None else None, "Estimación final": fo},
                "sd": {"res": float(sd3.mean()), "ou": sdo}, "has_market": m3 is not None, "n": (int(row.nh), int(row.na)),

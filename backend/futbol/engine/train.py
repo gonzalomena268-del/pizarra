@@ -14,16 +14,20 @@ import joblib
 import numpy as np
 import pandas as pd
 from sklearn.ensemble import HistGradientBoostingClassifier
-from sklearn.linear_model import LogisticRegression
+from sklearn.linear_model import LogisticRegression, PoissonRegressor
 
 from ..config import COMPS, DATA, LEAGUES
 from ..db import init_db, kv_set, session
-from . import frame
+from . import frame, players
 from .matrix import A, H, M1, M2, MX, N, count_pmf, devig, fit_rho, poisson_matrix, reconcile
 from .rates import PARAMS, walk_forward
 
 EPS = 1e-6
-GBF = ["lh", "la", "ed", "fh", "fa", "gh", "ga_", "rh", "ra", "ch14", "ca14", "tier", "p1", "p2", "po"]
+KIND = {"corners": ("mch", "mca"), "cards": ("mkh", "mka"), "fouls": ("mfh", "mfa"), "shots": ("msh", "msa"), "sot": ("msth", "msta")}
+FORMAT = 2     # cambia cuando el modelo guardado deja de ser compatible y hay que reentrenar
+GBF = ["lh", "la", "ed", "fh", "fa", "gh", "ga_", "rh", "ra", "ch14", "ca14", "tier", "p1", "p2", "po", "xlh", "xla", "msh", "msa", "msth", "msta"]
+XG = {"goal_w": 0.2}     # segundo modelo de goles, con más peso de las ocasiones que del marcador
+ADJ = {"corners": ["lc", "sup", "asup", "tot", "ls"], "cards": ["lk", "asup", "sup", "tot", "rf", "lf"]}
 CUTS = {"corners": (8.5, 9.5, 10.5), "cards": (3.5, 4.5, 5.5)}
 
 
@@ -42,6 +46,8 @@ def base_features(d, rho):
     d = d.copy()
     d["p1"], d["px"], d["p2"] = (M * M1).sum((1, 2)), (M * MX).sum((1, 2)), (M * M2).sum((1, 2))
     d["po"] = (M * (H + A > 2.5)).sum((1, 2))
+    X = poisson_matrix(d.xlh.to_numpy(), d.xla.to_numpy(), rho)
+    d["x1"], d["xx"], d["x2"], d["xo"] = (X * M1).sum((1, 2)), (X * MX).sum((1, 2)), (X * M2).sum((1, 2)), (X * (H + A > 2.5)).sum((1, 2))
     d["ed"] = d.eh - d.ea + np.where(d.neutral, 0, frame.ELO_HOME)
     d["tier"] = d.comp.map(lambda c: COMPS[c]["tier"])
     return d
@@ -59,6 +65,36 @@ def market_probs(d):
         for j, n in enumerate(names):
             d[n] = P[:, j]
     return d
+
+
+def referees(d, exp):
+    """Tendencia de cada árbitro a sacar tarjetas, solo con sus partidos anteriores. Devuelve la columna y el estado final."""
+    ref, real = d.referee.fillna("").to_numpy(), (d.hy + d.hr + d.ay + d.ar).to_numpy(float); st, out = {}, np.zeros(len(d))
+    for i in np.argsort(d.ts.to_numpy(), kind="stable"):
+        if ref[i]:
+            o, e = st.get(ref[i], (0.0, 0.0)); out[i] = np.log((o + 60) / (e + 60))
+            if np.isfinite(real[i]) and np.isfinite(exp[i]):
+                st[ref[i]] = (o + real[i], e + exp[i])
+    return out, st
+
+
+def context(d, p1, p2, po, rf):
+    """Variables de la segunda etapa de córneres y tarjetas: favoritismo, goles previstos, tiros, faltas y árbitro."""
+    s = np.log(np.clip(p1, 0.02, 1) / np.clip(p2, 0.02, 1))
+    return pd.DataFrame({"sup": s, "asup": np.abs(s), "tot": po, "rf": rf, "lc": np.log(d.mch + d.mca), "lk": np.log(d.mkh + d.mka), "ls": np.log(d.msh + d.msa), "lf": np.log(d.mfh + d.mfa)}, index=d.index)
+
+
+def fit_adj(d, c):
+    out = {}
+    for k, cols in ADJ.items():
+        ok = d["t_" + k].notna() & np.isfinite(c[cols]).all(axis=1)
+        m = PoissonRegressor(alpha=1e-4, max_iter=3000).fit(c.loc[ok, cols], d.loc[ok, "t_" + k])
+        out[k] = [float(m.intercept_), *map(float, m.coef_)]
+    return out
+
+
+def adjusted(adj, c, k):
+    return np.exp(adj[k][0] + c[ADJ[k]].to_numpy(float) @ np.array(adj[k][1:]))
 
 
 def _gb():
@@ -80,8 +116,8 @@ class Meta:
             G[f] = _gb().fit(X[tr], y[tr]).predict_proba(X[f]); Go[f] = _gb().fit(X[tr], yo[tr]).predict_proba(X[f])[:, 1]
         self.gb, self.gbo = _gb().fit(X, y), _gb().fit(X, yo)
         P = d[["p1", "px", "p2"]].to_numpy()
-        F = np.hstack([ratios(P), ratios(self.elo.predict_proba(E)), ratios(G)])
-        Fo = np.stack([lg(d.po.to_numpy()), lg(Go)], 1)
+        F = np.hstack([ratios(P), ratios(d[["x1", "xx", "x2"]].to_numpy()), ratios(self.elo.predict_proba(E)), ratios(G)])
+        Fo = np.stack([lg(d.po.to_numpy()), lg(d.xo.to_numpy()), lg(Go)], 1)
         self.s = LogisticRegression(C=0.5, max_iter=500).fit(F, y); self.so = LogisticRegression(C=0.5).fit(Fo, yo)
         mk = d[["m1", "mx", "m2"]].to_numpy(); ok = np.isfinite(mk).all(1)
         self.sm = LogisticRegression(C=0.5, max_iter=500).fit(np.hstack([F[ok], ratios(mk[ok])]), y[ok])
@@ -94,7 +130,7 @@ class Meta:
         E = d[["ed"]].to_numpy() / 200; X = d[GBF].to_numpy(float)
         P = d[["p1", "px", "p2"]].to_numpy()
         L, G, Go = self.elo.predict_proba(E), self.gb.predict_proba(X), self.gbo.predict_proba(X)[:, 1]
-        F = np.hstack([ratios(P), ratios(L), ratios(G)]); Fo = np.stack([lg(d.po.to_numpy()), lg(Go)], 1)
+        F = np.hstack([ratios(P), ratios(d[["x1", "xx", "x2"]].to_numpy()), ratios(L), ratios(G)]); Fo = np.stack([lg(d.po.to_numpy()), lg(d.xo.to_numpy()), lg(Go)], 1)
         out = {"pois": P, "elo": L, "gb": G, "pois_o": d.po.to_numpy(), "gb_o": Go,
                "model": self.s.predict_proba(F), "model_o": self.so.predict_proba(Fo)[:, 1]}
         out.update(self.blend(F, Fo, d[["m1", "mx", "m2"]].to_numpy(float), d.mo.to_numpy(float), out["model"], out["model_o"]))
@@ -131,12 +167,14 @@ def ece(c):
     return round(sum(abs(x["p"] - x["real"]) * x["n"] for x in c) / n, 4) if n else None
 
 
-def build(log=print, params=None, kinds=("goals", "corners", "cards"), end_ts=None):
+def build(log=print, params=None, kinds=("goals", "corners", "cards", "fouls", "shots", "sot"), end_ts=None):
     df, _ = frame.sequential(frame.load())
     start = df.ts[(df.season == df.season.min() + 1) & df.comp.isin(LEAGUES)].min() - 1
     wf, R = walk_forward(df, start, kinds=kinds, params=params, log=log, end_ts=end_ts)
     df["lh"], df["la"] = wf["goals"][:, 0], wf["goals"][:, 1]
-    for k, (a, b) in {"corners": ("mch", "mca"), "cards": ("mkh", "mka")}.items():
+    x, _ = walk_forward(df, start, kinds=("goals",), params={**(params or {}), **XG}, log=None, end_ts=end_ts)
+    df["xlh"], df["xla"] = x["goals"].T
+    for k, (a, b) in KIND.items():
         if k in wf:
             df[a], df[b] = wf[k][:, 0], wf[k][:, 1]
     return df, R
@@ -153,11 +191,21 @@ def train(log=print):
     d = base_features(d, rho)
     log(f"{len(d)} partidos evaluables, rho={rho:.3f}")
 
+    d["t_corners"], d["t_cards"] = d.hc + d.ac, d.hy + d.hr + d.ay + d.ar
+    rf, refs = referees(d, (d.mkh + d.mka).to_numpy())
+    ctx = context(d, d.m1.fillna(d.p1), d.m2.fillna(d.p2), d.mo.fillna(d.po), rf)
+    for s in seasons:     # cada temporada se corrige con las anteriores; la primera, consigo misma (no se evalúa)
+        pre, cur = (d.season < s) if s > seasons[0] else (d.season == s), d.season == s
+        adj = fit_adj(d[pre], ctx[pre])
+        for k, (a, b) in (("corners", ("mch", "mca")), ("cards", ("mkh", "mka"))):
+            f = adjusted(adj, ctx[cur], k) / (d.loc[cur, a] + d.loc[cur, b]); f = f.where(np.isfinite(f), 1.0)
+            d.loc[cur, a] *= f; d.loc[cur, b] *= f
+    adj = fit_adj(d, ctx)
     phi, phi_t = {}, {}
-    for k, a, b, x, y in (("corners", "mch", "mca", "hc", "ac"), ("cards", "mkh", "mka", None, None)):
+    for k, a, b in (("corners", "mch", "mca"), ("cards", "mkh", "mka")):
         hv = d.hc if k == "corners" else d.hy + d.hr
         av = d.ac if k == "corners" else d.ay + d.ar
-        d["t_" + k], d["m_" + k] = hv + av, d[a] + d[b]
+        d["m_" + k] = d[a] + d[b]
         ok = d["t_" + k].notna() & (d.season < seasons[-1])
         phi[k] = float((((d["t_" + k] - d["m_" + k]) ** 2) / d["m_" + k])[ok].mean())
         phi_t[k] = float(np.r_[((hv - d[a]) ** 2 / d[a])[ok], ((av - d[b]) ** 2 / d[b])[ok]].mean())
@@ -184,7 +232,13 @@ def train(log=print):
     rep = report(t, phi, rho, log)
     rep["correlations"] = corr
     meta = Meta().fit(d)
-    joblib.dump({"meta": meta, "rho": rho, "phi": phi, "phi_t": phi_t, "corr": corr, "trained": datetime.now(timezone.utc).isoformat(),
+    pl = None
+    ap = players.load()
+    if ap.match_id.nunique() > 1500:
+        log("Jugadores…")
+        bt = players.backtest(ap, df, max(ap.ts.min() + 150, ap.ts.max() - 365))
+        pl = players.fit_cal(bt[bt.ts > bt.ts.max() - 100]); rep["players"] = {"markets": players.evaluate(bt, log), "n": int(len(bt)), "matches": int(bt.match_id.nunique()), "since": datetime.fromtimestamp(float(bt.ts.min()) * 86400, timezone.utc).isoformat()}
+    joblib.dump({"meta": meta, "adj": adj, "refs": refs, "players": pl, "format": FORMAT, "rho": rho, "phi": phi, "phi_t": phi_t, "corr": corr, "trained": datetime.now(timezone.utc).isoformat(),
                  "version": "pz-" + datetime.now(timezone.utc).strftime("%Y%m%d%H%M")}, DATA / "model.joblib")
     with session() as s:
         kv_set(s, "report", rep)

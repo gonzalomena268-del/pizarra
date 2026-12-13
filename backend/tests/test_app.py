@@ -195,3 +195,47 @@ def test_key_never_leaks(monkeypatch):
     with pytest.raises(PermissionError) as e:
         http.get("https://api.the-odds-api.com/v4/x?apiKey=SECRETO")
     assert "SECRETO" not in str(e.value)
+
+
+def test_player_builder(c, per):
+    """Crear apuesta: jugadores reales, probabilidades ordenadas y conjunta posible."""
+    from futbol.db import Appearance
+    if STATE.shares is None:
+        pytest.skip("sin datos de jugadores")
+    ms = [m for m in c.get("/api/matches", params=per).json()["items"] if m.get("p")]
+    d = next(x for x in (c.get(f"/api/builder/{m['id']}").json() for m in ms) if x["data"])
+    b, mid = d["data"], d["match"]["id"]
+    assert len({p["side"] for p in b["players"]}) == 2 and d["rows"] and len(d["sim"]["M"]) == 121
+    L = {k: i for i, k in enumerate(b["lines"])}
+    for p in b["players"]:
+        q = lambda k: p["p"][L[k]]
+        assert q("FC0.5") >= q("FC1.5") >= q("FC2.5") and q("TI0.5") >= q("TI1.5") and all(lo <= v <= hi for lo, v, hi in zip(p["lo"], p["p"], p["hi"]))
+    with session() as s:      # nadie aparece con un equipo con el que no ha jugado
+        for p in b["players"]:
+            assert s.scalars(select(Appearance).where(Appearance.player_id == p["id"], Appearance.team_id == d["match"][p["side"]]["id"])).first()
+    a, z = [p for p in b["players"] if p["grp"] > 2][:2]
+    legs = [{"match_id": mid, "market": f"J{a['id']}.GO0.5", "sel": "over"}, {"match_id": mid, "market": f"J{a['id']}.TP0.5", "sel": "over"}, {"match_id": mid, "market": f"J{z['id']}.FC0.5", "sel": "over"}]
+    r = c.post("/api/combos/evaluate", json={"legs": legs}).json()
+    assert 0 < r["prob"] <= min(x["prob"] for x in r["legs"]) + 1e-9 and r["odds"] is None
+    two = c.post("/api/combos/evaluate", json={"legs": legs[:2]}).json()
+    assert two["prob"] == pytest.approx(a["p"][L["GO0.5"]], rel=0.1)      # marcar implica un tiro a puerta
+    for bad in ("J1.GO0.5", "J1.XX0.5", f"J{a['id']}.GO7.5", "J1;.GO0.5"):
+        assert c.post("/api/combos/evaluate", json={"legs": [{"match_id": mid, "market": bad, "sel": "over"}]}).status_code in (409, 422)
+    assert c.post("/api/combos/evaluate", json={"legs": [{**legs[0], "sel": "under"}]}).status_code == 422
+
+
+def test_player_settlement():
+    from types import SimpleNamespace as N
+    from futbol.engine import builder
+    row = N(mins=80, fc=2, fa=0, sh=3, sot=1, g=0, a=1, yc=0, rc=1)
+    for mk, w in (("FC1.5", True), ("FC2.5", False), ("FR0.5", False), ("TI2.5", True), ("TP1.5", False), ("GO0.5", False), ("AS0.5", True), ("GA0.5", True), ("TA0.5", True)):
+        assert builder.settle("J7." + mk, row) is w
+    assert builder.settle("J7.GO0.5", None) == "void" and builder.settle("J7.GO0.5", N(mins=0)) == "void"
+
+
+def test_parse_free_odds():
+    from futbol.sources.espn import parse_odds
+    q = lambda l, o: {"close": {"line": l, "odds": o}}
+    d = {"odds": [{"moneyline": {"home": q("", "+220"), "away": q("", "+110"), "draw": q("", "+280")}, "total": {"over": q("o2.5", "-140"), "under": q("u2.5", "+110")}}]}
+    assert parse_odds(d) == [("1X2", "1", 3.2), ("1X2", "X", 3.8), ("1X2", "2", 2.1), ("OU2.5", "over", 1.714), ("OU2.5", "under", 2.1)]
+    assert parse_odds({}) == [] and parse_odds({"odds": [None]}) == [] and parse_odds({"odds": [{"moneyline": {"home": q("", "OFF")}}]}) == []

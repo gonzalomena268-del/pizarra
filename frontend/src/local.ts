@@ -1,9 +1,10 @@
 // Versión sin servidor: responde a las mismas rutas que la API con los archivos publicados por GitHub,
 // los marcadores en directo de ESPN y lo que el usuario guarda en este dispositivo.
 import { ApiError } from './lib'
+import { gauss, hit, maskOf, NSIM, player, playerRows, rng, samplePlayers, simulate, value } from './sim'
+export { cdf, hit, ppf } from './sim'
 
 const BASE = import.meta.env.BASE_URL + 'd/'
-const NSIM = 40000
 const rd = (v: number, n = 4) => Math.round(v * 10 ** n) / 10 ** n
 const es = (v: number, n = 1) => v.toFixed(n).replace('.', ',')
 const now = () => Date.now()
@@ -168,50 +169,6 @@ async function ranking(s: any, list: any[]) {
 }
 
 // ------------------------------------------------------------------ probabilidad conjunta
-function rng(seed: number) { let a = seed >>> 0; return () => { a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296 } }
-const gauss = (r: () => number) => Math.sqrt(-2 * Math.log(1 - r())) * Math.cos(2 * Math.PI * r())
-export function cdf(x: number) {   // error absoluto < 1,2e-7
-  const z = Math.abs(x) / Math.SQRT2, t = 1 / (1 + z / 2)
-  const r = t * Math.exp(-z * z - 1.26551223 + t * (1.00002368 + t * (.37409196 + t * (.09678418 + t * (-.18628806 + t * (.27886807 + t * (-1.13520398 + t * (1.48851587 + t * (-.82215223 + t * .17087277)))))))))
-  return x >= 0 ? 1 - r / 2 : r / 2
-}
-export function ppf(p: number): number {
-  const a = [-39.69683028665376, 220.9460984245205, -275.9285104469687, 138.357751867269, -30.66479806614716, 2.506628277459239], b = [-54.47609879822406, 161.5858368580409, -155.6989798598866, 66.80131188771972, -13.28068155288572]
-  const c = [-.007784894002430293, -.3223964580411365, -2.400758277161838, -2.549732539343734, 4.374664141464968, 2.938163982698783], d = [.007784695709041462, .3224671290700398, 2.445134137142996, 3.754408661907416]
-  if (p > .97575) return -ppf(1 - p)
-  if (p < .02425) { const q = Math.sqrt(-2 * Math.log(p)); return (((((c[0] * q + c[1]) * q + c[2]) * q + c[3]) * q + c[4]) * q + c[5]) / ((((d[0] * q + d[1]) * q + d[2]) * q + d[3]) * q + 1) }
-  const q = p - .5, r = q * q
-  return (((((a[0] * r + a[1]) * r + a[2]) * r + a[3]) * r + a[4]) * r + a[5]) * q / (((((b[0] * r + b[1]) * r + b[2]) * r + b[3]) * r + b[4]) * r + 1)
-}
-function countCdf(mu: number, phi: number) {
-  const p = [phi <= 1.01 ? Math.exp(-mu) : Math.pow(1 / phi, mu / (phi - 1))]
-  for (let k = 1; k < 41; k++) p.push(p[k - 1] * (phi <= 1.01 ? mu / k : (k - 1 + mu / (phi - 1)) / k * (1 - 1 / phi)))
-  const t = p.reduce((a, b) => a + b, 0); let c = 0
-  return p.map(v => (c += v / t))
-}
-const sims = new Map<string, any>()
-function simulate(s: any, id: number, sim: any) {
-  const key = id + s.meta.generated_at; if (sims.has(key)) return sims.get(key)
-  const N = 11, r = rng(id * 7919 + 17), cum: number[] = [], pt = new Array(21).fill(0); let c = 0
-  sim.M.forEach((v: number, i: number) => { cum.push(c += v); pt[Math.floor(i / N) + i % N] += v })
-  const ct = [0]; for (const v of pt) ct.push(ct[ct.length - 1] + v)
-  const mk = [['co', sim.mch + sim.mca, 'corners'], ['ca', sim.mk, 'cards']].map(([k, mu, n]: any) => ({ k, rho: s.meta.corr[n], cdf: countCdf(mu, s.meta.phi[n]) }))
-  const ph = sim.mch / (sim.mch + sim.mca), g: any = { hg: new Int8Array(NSIM), ag: new Int8Array(NSIM), co: new Int8Array(NSIM), ca: new Int8Array(NSIM), hc: new Int8Array(NSIM) }
-  for (let i = 0; i < NSIM; i++) {
-    const u = r() * c; let lo = 0, hi = 120; while (lo < hi) { const m = (lo + hi) >> 1; if (cum[m] > u) hi = m; else lo = m + 1 }
-    const h = Math.floor(lo / N), a = lo % N, z = ppf(Math.min(Math.max(ct[h + a] + r() * pt[h + a], 1e-6), 1 - 1e-6)); g.hg[i] = h; g.ag[i] = a
-    for (const q of mk) { const w = cdf(q.rho * z + Math.sqrt(1 - q.rho ** 2) * gauss(r)); let k = 0; while (k < 40 && q.cdf[k] < w) k++; g[q.k][i] = k }
-    let b = 0; for (let k = 0; k < g.co[i]; k++) if (r() < ph) b++; g.hc[i] = b
-  }
-  if (sims.size > 12) sims.clear(); sims.set(key, g); return g
-}
-export function hit(mk: string, sel: string, h: number, a: number, co: number, hc: number, ca: number) {
-  if (mk === '1X2') return sel === '1' ? h > a : sel === 'X' ? h === a : h < a
-  if (mk === 'DC') return sel === '1X' ? h >= a : sel === '12' ? h !== a : h <= a
-  if (mk === 'BTTS') return (h > 0 && a > 0) === (sel === 'yes')
-  const v = ({ OU: h + a, HG: h, AG: a, CO: co, HC: hc, AC: co - hc, CA: ca } as any)[mk.slice(0, 2)], l = +mk.slice(2)
-  return sel === 'over' ? v > l : v < l
-}
 const sdOf = (x: any) => { const p = Math.min(Math.max(x.prob, 1e-4), 1 - 1e-4), hi = Math.min(Math.max(x.range[1], 1e-4), 1 - 1e-4), L = (q: number) => Math.log(q / (1 - q)); return Math.max((L(hi) - L(p)) / 1.28, 0) }
 async function describe(s: any, xs: any[]) {
   const by = new Map<number, any[]>(); for (const x of xs) by.set(x.match.id, [...(by.get(x.match.id) || []), x])
@@ -220,9 +177,13 @@ async function describe(s: any, xs: any[]) {
     let pj = ls[0].prob
     if (ls.length > 1) {
       const f = await file(`m/${id}.json`), sim = f?.prediction?.sim; if (!sim) fail('No se puede calcular esa combinación ahora mismo.')
-      const g = simulate(s, id, sim); let n = 0
-      for (let i = 0; i < NSIM; i++) if (ls.every(x => hit(x.market, x.sel, g.hg[i], g.ag[i], g.co[i], g.hc[i], g.ca[i]))) n++
-      pj = n / NSIM; const nv = ls.reduce((a, x) => a * x.prob, 1), d = nv ? pj / nv - 1 : 0
+      const g = simulate(id, sim, s.meta), ids = [...new Set(ls.map(x => x.player).filter(Boolean))] as number[], b = f.bl?.data, pl = ids.length ? samplePlayers(g, b, ids, sim.mk, id) : null
+      const ms_ = ls.map(x => maskOf(x.market, x.sel, g, pl)); let n = 0
+      for (let i = 0; i < NSIM; i++) if (ms_.every(m => m[i])) n++
+      pj = n / NSIM
+      // la simulación aporta la relación entre selecciones; cada probabilidad suelta es la ya calibrada
+      if (pl) pj = Math.min(ls.reduce((a, x, i) => a * x.prob / Math.max(ms_[i].reduce((q, v) => q + v, 0) / NSIM, 1e-4), pj), ...ls.map(x => x.prob))
+      const nv = ls.reduce((a, x) => a * x.prob, 1), d = nv ? pj / nv - 1 : 0
       cors.push({ match: `${ls[0].match.home.name} - ${ls[0].match.away.name}`, legs: ls.map(x => x.label), joint: rd(pj), naive: rd(nv), text: pj < 1e-4 ? 'No pueden cumplirse a la vez.' : `Correlación ${d > .02 ? 'positiva' : d < -.02 ? 'negativa' : 'casi nula'}: juntas aciertan un ${es(100 * pj)} % de las veces, frente al ${es(100 * nv)} % si fueran independientes.` })
     }
     p *= pj; const q = Math.min(Math.max(pj, 1e-4), 1 - 1e-4), l = Math.log(q / (1 - q)), sd = Math.max(...ls.map(sdOf))
@@ -231,8 +192,8 @@ async function describe(s: any, xs: any[]) {
   noise.sort()
   const missing = xs.filter(x => x.odds == null).map(x => x.label), same = by.size < xs.length, total = missing.length || same ? null : rd(xs.reduce((a, x) => a * x.odds, 1), 2)
   const g = new Map<string, Set<number>>(), notes: string[] = []
-  for (const x of xs) { const k = x.match.comp.name + '|' + x.market; g.set(k, (g.get(k) || new Set()).add(x.match.id)) }
-  for (const [k, ids] of g) if (ids.size >= 3) { const [c, m] = k.split('|'); notes.push(`${ids.size} selecciones del mismo tipo (${s.names[m].name.toLowerCase()}) en ${c}: si el modelo se equivoca con esa liga, fallan juntas.`) }
+  for (const x of xs) { const k = x.match.comp.name + '|' + x.market_name; g.set(k, (g.get(k) || new Set()).add(x.match.id)) }
+  for (const [k, ids] of g) if (ids.size >= 3) { const [c, m] = k.split('|'); notes.push(`${ids.size} selecciones del mismo tipo (${m.toLowerCase()}) en ${c}: si el modelo se equivoca con esa liga, fallan juntas.`) }
   return { legs: xs, prob: rd(p), range: [rd(noise[400]), rd(noise[3599])], naive: rd(xs.reduce((a, x) => a * x.prob, 1)), odds: total, fair: p > 1e-4 ? rd(1 / p, 2) : null, implied: total ? rd(1 / total) : null,
     ev: total ? rd(xs.reduce((a, x) => a * (1 + x.ev), 1) - 1) : null, ev_raw: total ? rd(p * total - 1) : null, risk: p >= .45 ? 'Moderado' : p >= .2 ? 'Alto' : p >= .05 ? 'Muy alto' : 'Extremo', correlations: cors, notes,
     odds_note: same ? 'Con varias selecciones del mismo partido, la casa fija su propia cuota: no es el producto de las individuales.' : missing.length ? `Falta la cuota de: ${missing.join(', ')}.` : null }
@@ -272,6 +233,10 @@ async function combos(s: any, list: any[], b: any) {
 async function evaluate(s: any, legs: any[]) {
   if (!legs?.length || legs.length > 12 || new Set(legs.map(l => l.match_id + l.market)).size < legs.length) fail('Selecciones no válidas o repetidas en el mismo mercado.', 422)
   const list = [...new Set(legs.map(l => +l.match_id))].map(i => s.by.get(i)).filter(Boolean).map(view), { rows } = await rowsFor(s, list)
+  for (const m of list) {
+    const want = new Set<string>(legs.filter(l => +l.match_id === m.id && player(l.market)).map(l => l.market)); if (!want.size || m.status !== 'scheduled' || ms(m.kickoff) <= now()) continue
+    const b = (await file(`m/${m.id}.json`))?.bl?.data; if (b) rows.push(...playerRows(b, m, want))
+  }
   const xs = legs.map(l => rows.find(x => x.match.id === +l.match_id && x.market === l.market && x.sel === l.sel))
   if (xs.some(x => !x)) fail('Alguna selección ya no está disponible: el partido ha empezado o no tiene datos suficientes.')
   return describe(s, xs)
@@ -285,12 +250,25 @@ export function settle(mk: string, sel: string, m: any) {
   if (k === 'CA' && (hy == null || ay == null)) return null
   return hit(mk, sel, m.hg, m.ag, (hc ?? 0) + (ac ?? 0), hc ?? 0, (hy ?? 0) + (ay ?? 0) + (hr ?? 0) + (ar ?? 0))
 }
+/** Resultado de una selección de jugador con las estadísticas del partido. 'void' si no jugó o la fuente no lo publica. */
+async function settlePlayer(s: any, l: any) {
+  const q = player(l.market)!, late = now() - ms(l.kickoff) > 4 * 864e5, eid = l.espn ?? s.by.get(l.match_id)?.espn; if (!eid) return late ? 'void' : null
+  try {
+    const r = await fetch(`https://site.api.espn.com/apis/site/v2/sports/soccer/${s.meta.espn[l.comp]}/summary?event=${eid}`); if (!r.ok) return null
+    const e = await r.json(), st = e.header?.competitions?.[0]?.status; if (st?.type?.state !== 'post') return null
+    const ps = (e.rosters || []).flatMap((t: any) => t.roster || []), val = (p: any, k: string) => +(p.stats?.find((x: any) => x.abbreviation === k)?.value ?? 0)
+    if ((st.period ?? 2) > 2 || ps.filter((p: any) => p.starter).length < 20 || !ps.some((p: any) => val(p, 'FC') + val(p, 'FA') + val(p, 'SHOT') > 0)) return late ? 'void' : null
+    const p = ps.find((x: any) => +x.athlete.id === q.id); if (!p || !(p.starter || p.subbedIn)) return 'void'
+    return value({ fc: val(p, 'FC'), fa: val(p, 'FA'), sh: val(p, 'SHOT'), sot: val(p, 'SOG'), g: val(p, 'G'), a: val(p, 'A'), yc: Math.min(val(p, 'YC') + val(p, 'RC'), 1) }, q.mk) > q.line
+  } catch { return null }
+}
 async function legState(s: any, l: any) {
   const same = (h: string, a: string, c: string, t: string) => h === l.home && a === l.away && c === l.comp && Math.abs(ms(t) - ms(l.kickoff)) < 40 * 864e5
   let m = s.by.get(l.match_id); if (!m || !same(m.home.name, m.away.name, m.comp.code, m.kickoff)) m = s.items.find((x: any) => same(x.home.name, x.away.name, x.comp.code, x.kickoff))
   if (m) m = view(m)
   else if (ms(l.kickoff) < now() - 864e5) { const r = ((await file('resultados.json')) || []).find((x: any) => same(x[1], x[2], x[0], x[3])); if (r) m = { kickoff: r[3], status: r[4], hg: r[5], ag: r[6], st: r[7] } }
   if (!m) return null
+  if (player(l.market) && m.status === 'finished') return settlePlayer(s, l)
   if (m.status === 'postponed' && now() - ms(m.kickoff) > 3 * 864e5) return 'void'
   return settle(l.market, l.sel, m)
 }
@@ -306,7 +284,7 @@ async function bets(s: any) {
     const st = await Promise.all(b.legs.map((l: any) => legState(s, l))); b.legs.forEach((l: any, i: number) => { if (l.state !== st[i]) { l.state = st[i]; dirty = true } })
     if (st.includes(false)) Object.assign(b, { settled: true, won: false, returned: 0 })
     else if (st.every(x => x === 'void')) Object.assign(b, { settled: true, won: null, returned: b.stake || 0 })
-    else if (st.every(x => x === true || x === 'void')) { let p = b.price || 0; st.forEach((x, i) => { if (x === 'void' && b.legs[i].odds) p /= b.legs[i].odds }); Object.assign(b, { settled: true, won: true, returned: rd((b.stake || 0) * p, 2) }) }
+    else if (st.every(x => x === true || x === 'void')) { let p = b.price || 0; st.forEach((x, i) => { if (x === 'void') p = b.legs[i].odds ? p / b.legs[i].odds : Math.max(p * b.legs[i].prob, 1) }); Object.assign(b, { settled: true, won: true, returned: rd((b.stake || 0) * p, 2) }) }
     dirty ||= !!b.settled
   }
   if (dirty) put('apuestas', all)
@@ -322,7 +300,7 @@ async function addBet(s: any, x: any) {
   if (stake && !price) fail('Indica la cuota total que te ofrece la casa para registrar el importe.', 422)
   const id = Math.max(0, ...all.map((b: any) => b.id)) + 1
   put('apuestas', [...all, { id, kind: r.legs.length > 1 ? x.kind : 'simple', price, prob: r.prob, stake, created_at: new Date().toISOString(), settled: false, won: null, returned: null,
-    legs: r.legs.map((l: any) => ({ match_id: l.match.id, market: l.market, sel: l.sel, label: l.label, odds: l.odds, prob: l.prob, home: l.match.home.name, away: l.match.away.name, kickoff: l.match.kickoff, comp: l.match.comp.code, state: null })) }])
+    legs: r.legs.map((l: any) => ({ match_id: l.match.id, market: l.market, sel: l.sel, label: l.label, odds: l.odds, prob: l.prob, home: l.match.home.name, away: l.match.away.name, kickoff: l.match.kickoff, comp: l.match.comp.code, espn: s.by.get(l.match.id)?.espn, state: null })) }])
   return { id }
 }
 
@@ -331,7 +309,7 @@ async function match(s: any, id: number) {
   const a = await file(`m/${id}.json`), raw = s.by.get(id)
   if (!a) fail(raw ? `El análisis completo se publica para los partidos de los ${s.meta.deep[1]} días siguientes y los ${s.meta.deep[0]} anteriores.` : 'Este partido queda fuera del periodo publicado.', 404)
   if (raw) await refreshLive(s, [raw])
-  const m = raw ? view(raw) : null, out = { ...a, match: { ...a.match, ...(m && { kickoff: m.kickoff, status: m.status, minute: m.minute, hg: m.hg, ag: m.ag }) } }
+  const m = raw ? view(raw) : null, out = { ...a, absent: a.bl?.data?.absent, match: { ...a.match, ...(m && { kickoff: m.kickoff, status: m.status, minute: m.minute, hg: m.hg, ag: m.ag }) } }
   const open = out.match.status === 'scheduled' && ms(out.match.kickoff) > now(), d = open && raw ? await dayOf(raw) : null
   if (a.prediction && d) out.prediction = { ...a.prediction, markets: rowsOf(s, out.match, d, prefs(s).es_only) }
   else if (a.prediction) { out.prediction = null; out.why_none = 'El partido ya ha empezado o terminado: no se generan pronósticos nuevos.' }
@@ -339,13 +317,18 @@ async function match(s: any, id: number) {
     const r = await fetch(`https://site.api.espn.com/apis/site/v2/sports/soccer/${s.meta.espn[raw.comp.code]}/summary?event=${raw.espn}`)
     if (r.ok) {
       const e = await r.json(), line: any = {}, stats: any = {}
-      for (const t of e.rosters || []) { const ps = (t.roster || []).map((p: any) => ({ name: p.athlete.displayName, num: p.jersey, pos: p.position?.abbreviation, starter: !!p.starter })); if (ps.length) line[t.homeAway] = { formation: t.formation, players: ps } }
+      for (const t of e.rosters || []) { const ps = (t.roster || []).map((p: any) => ({ id: p.athlete.id, name: p.athlete.displayName, num: p.jersey, pos: p.position?.abbreviation, starter: !!p.starter })); if (ps.length) line[t.homeAway] = { formation: t.formation, players: ps } }
       for (const t of e.boxscore?.teams || []) if (t.statistics?.length) stats[t.homeAway] = Object.fromEntries(t.statistics.map((x: any) => [x.name, x.displayValue]))
       out.lineups = Object.keys(line).length ? line : null; out.live_stats = out.match.status !== 'scheduled' && Object.keys(stats).length ? stats : null; out.lineups_at = new Date().toISOString()
       if (out.lineups && out.prediction) out.prediction.markets.forEach((x: any) => { x.risks = x.risks.filter((t: string) => !t.startsWith('Alineaciones sin confirmar')) })
     }
   } catch { /* sin alineaciones */ }
   return out
+}
+async function builder(s: any, id: number) {
+  const a = await match(s, id), b = a.bl || { data: null, why_none: a.why_none || 'Los datos de jugadores de este partido todavía no están publicados.' }
+  const ok = b.data && a.prediction, f = ok ? await file(`m/${id}.json`) : null
+  return { data: ok ? b.data : null, why_none: ok ? null : a.why_none || b.why_none, match: a.match, rows: ok ? a.prediction.markets : [], sim: f?.prediction.sim, lineups: a.lineups, meta: { phi: s.meta.phi, corr: s.meta.corr } }
 }
 async function odds(s: any, id: number) {
   const raw = s.by.get(id); if (!raw) fail('Ese partido queda fuera del periodo publicado.', 404)
@@ -386,6 +369,7 @@ export async function handle(path: string, method: string, b: any): Promise<any>
     case 'matches': { await refreshLive(s, range(s, q('start'), q('end'), q('comps'), 31)); return { items: range(s, q('start'), q('end'), q('comps'), 31).sort((x: any, y: any) => ms(x.kickoff) - ms(y.kickoff)), sources: times(s) } }
     case 'search': return find(s, q('q'))
     case 'match': return match(s, +c)
+    case 'builder': return builder(s, +c)
     case 'singles': return singles(s, range(s, q('start'), q('end'), q('comps'), 10))
     case 'ranking': return ranking(s, range(s, q('start'), q('end'), q('comps'), 10))
     case 'odds': return odds(s, +c)

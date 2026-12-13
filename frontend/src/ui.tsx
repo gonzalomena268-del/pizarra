@@ -7,6 +7,7 @@ const P: any = {
   home: 'M3 11 12 3l9 8M5 9.5V21h14V9.5M10 21v-6h4v6', cal: 'M4 6h16v15H4zM4 10h16M8 3v4M16 3v4', lens: 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM16.2 16.2 21 21', one: 'M4 7h16v4a2 2 0 0 0 0 4v3H4v-3a2 2 0 0 0 0-4zM14 7v11',
   link: 'M6 5h8v5H6zM10 14h8v5h-8zM10 10v4M14 10v4', star: 'm12 3 2.7 5.8 6.3.8-4.6 4.4 1.2 6.2L12 17.1 6.4 20.2l1.2-6.2L3 9.6l6.3-.8z', scale: 'M12 4v16M7 20h10M5 7h14M5 7l-3 7h6zM19 7l-3 7h6z', bars: 'M5 20V11M12 20V4M19 20v-6',
   clock: 'M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16zM12 8v4l3 2', gear: 'M4 7h9M17 7h3M4 17h3M11 17h9M15 4.8a2.2 2.2 0 1 0 0 4.4 2.2 2.2 0 0 0 0-4.4zM9 14.8a2.2 2.2 0 1 0 0 4.4 2.2 2.2 0 0 0 0-4.4z', bell: 'M6 17V11a6 6 0 0 1 12 0v6l2 1H4zM10 21h4', more: 'M4 7h16M4 12h16M4 17h16',
+  slip: 'M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h3M15.5 11v4M13.5 13h4',
   x: 'M6 6l12 12M18 6 6 18', plus: 'M12 5v14M5 12h14', check: 'm5 12.5 4.5 4.5L19 7.5', down: 'm6 9 6 6 6-6', left: 'm14 6-6 6 6 6', right: 'm10 6 6 6-6 6', warn: 'M12 4 2.5 20h19zM12 10v5M12 17.5v.5', info: 'M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16zM12 11v5M12 8v.5', trash: 'M5 7h14M9 7V4h6v3M7 7l1 13h8l1-13',
 }
 export const Icon = ({ n, s = 20, className = '' }: any) => <svg width={s} height={s} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className={'shrink-0 ' + className} aria-hidden><path d={P[n]} /></svg>

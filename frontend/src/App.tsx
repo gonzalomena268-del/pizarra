@@ -10,6 +10,7 @@ import Analysis from './pages/Analysis'
 import Match from './pages/Match'
 import { Best, Singles } from './pages/Picks'
 import Combos from './pages/Combos'
+import Builder, { BuilderList } from './pages/Builder'
 import Odds from './pages/Odds'
 import Stats, { TeamPage } from './pages/Stats'
 import History from './pages/History'
@@ -17,8 +18,8 @@ import Config from './pages/Config'
 
 const Ctx = createContext<any>(null)
 export const useMe = () => useContext(Ctx)
-const NAV = [['/', 'Inicio', 'home'], ['/partidos', 'Partidos de hoy', 'cal'], ['/analisis', 'Análisis de partidos', 'lens'], ['/simples', 'Apuestas simples', 'one'], ['/combinadas', 'Combinadas', 'link'], ['/oportunidades', 'Mejores oportunidades', 'star'], ['/cuotas', 'Comparador de cuotas', 'scale'], ['/estadisticas', 'Estadísticas', 'bars'], ['/historial', 'Historial de pronósticos', 'clock'], ['/configuracion', 'Configuración', 'gear']]
-const TABS = [['/', 'Inicio', 'home'], ['/partidos', 'Partidos', 'cal'], ['/oportunidades', 'Top 10', 'star'], ['/combinadas', 'Combinadas', 'link']]
+const NAV = [['/', 'Inicio', 'home'], ['/partidos', 'Partidos de hoy', 'cal'], ['/analisis', 'Análisis de partidos', 'lens'], ['/simples', 'Apuestas simples', 'one'], ['/combinadas', 'Combinadas', 'link'], ['/crear', 'Crear apuesta', 'slip'], ['/oportunidades', 'Mejores oportunidades', 'star'], ['/cuotas', 'Comparador de cuotas', 'scale'], ['/estadisticas', 'Estadísticas', 'bars'], ['/historial', 'Historial de pronósticos', 'clock'], ['/configuracion', 'Configuración', 'gear']]
+const TABS = [['/', 'Inicio', 'home'], ['/partidos', 'Partidos', 'cal'], ['/crear', 'Crear', 'slip'], ['/combinadas', 'Combinadas', 'link']]
 
 export const Mark = ({ s = 30 }: any) => <svg width={s} height={s} viewBox="0 0 32 32" fill="none" aria-hidden><rect x="1.5" y="1.5" width="29" height="29" rx="7" fill="#2f9e62" /><path d="M8 23V9h6.5a4.8 4.8 0 0 1 0 9.6H8" stroke="#000" strokeWidth="3" strokeLinejoin="round" /><path d="m20 20 5 5m0-5-5 5" stroke="#fff" strokeWidth="2.4" strokeLinecap="round" /></svg>
 
@@ -66,7 +67,7 @@ function Shell() {
         {STATIC && <Old />}
         <Routes>
           <Route path="/" element={<Home />} /><Route path="/partidos" element={<Matches />} /><Route path="/analisis" element={<Analysis />} /><Route path="/partido/:id" element={<Match />} />
-          <Route path="/simples" element={<Singles />} /><Route path="/combinadas" element={<Combos />} /><Route path="/oportunidades" element={<Best />} /><Route path="/cuotas" element={<Odds />} /><Route path="/cuotas/:id" element={<Odds />} />
+          <Route path="/simples" element={<Singles />} /><Route path="/combinadas" element={<Combos />} /><Route path="/crear" element={<BuilderList />} /><Route path="/crear/:id" element={<Builder />} /><Route path="/oportunidades" element={<Best />} /><Route path="/cuotas" element={<Odds />} /><Route path="/cuotas/:id" element={<Odds />} />
           <Route path="/estadisticas" element={<Stats />} /><Route path="/equipo/:id" element={<TeamPage />} /><Route path="/historial" element={<History />} /><Route path="/configuracion" element={<Config />} />
           <Route path="*" element={<Empty title="Esta página no existe"><Link className="underline" to="/">Volver al inicio</Link></Empty>} />
         </Routes>

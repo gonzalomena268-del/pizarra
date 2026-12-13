@@ -122,7 +122,7 @@ def rows_of(s, m):
             rows.append([x["market"], x["sel"], x["prob"], x["prob_model"], *x["range"], x["implied_fair"], x["label"], [t(r) for r in x["reasons"]], [t(r) for r in x["risks"] if not r.startswith("Cuota publicada")]])
         c = STATE.core(m.id, odds)
         day = {"rows": rows, "conf": conf, "txt": txt, "odds": [[o["book"], o["market"], o["sel"], o["price"], o["source"], o["at"], int(o["es"])] for o in odds], "lh": p["lh"], "la": p["la"]}
-        p["sim"] = {"M": [round(float(v), 7) for v in c["M"].ravel()], "mch": c["mch"], "mca": c["mca"], "mk": c["mk"]}
+        p["sim"] = main.sim_of(c); a["bl"] = main.builder_data(s, m, odds)
     else:
         day = None
     a.pop("odds"); a["cmp"] = cmp
@@ -184,6 +184,7 @@ if __name__ == "__main__":
     if "--sin-actualizar" in sys.argv:
         STATE.refit()
     else:
+        jobs.BATCH = None
         if (jobs.DATA / "model.joblib").exists():
             jobs._force["data"] = True
         else:

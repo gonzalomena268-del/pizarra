@@ -19,7 +19,7 @@ from sqlalchemy import delete, func, or_, select
 from . import auth, jobs, track
 from .config import COMPS, DIST, LEAGUES
 from .db import Bet, BetResult, Match, Notification, Odd, Prediction, PredictionResult, Session as Sess, Team, User, init_db, kv_get, kv_set, now, session
-from .engine import analysis, picks
+from .engine import analysis, builder, picks
 from .engine.markets import GROUPS, MARKETS, label, valid
 from .engine.state import STATE
 from .sources import espn, external
@@ -264,6 +264,9 @@ def match(mid: int, u: User = Me, _=Eng):
     if not a:
         raise HTTPException(404, "Ese partido no existe.")
     a["warning"] = warn
+    if a["prediction"]:
+        with session() as s:
+            a["absent"] = (builder_data(s, s.get(Match, mid), a["odds"])["data"] or {}).get("absent")
     return ok(a)
 
 
@@ -310,19 +313,51 @@ class Sel(BaseModel):
     sel: str
 
 
+def good(l):
+    return valid(l.market, l.sel) or (builder.split(l.market) is not None and l.sel == "over")
+
+
 class EvalReq(BaseModel):
     legs: List[Sel] = Field(min_length=1, max_length=12)
 
 
 @app.post("/api/combos/evaluate")
 def evaluate(x: EvalReq, u: User = Me, _=Eng):
-    if any(not valid(l.market, l.sel) for l in x.legs) or len({(l.match_id, l.market) for l in x.legs}) < len(x.legs):
+    if any(not good(l) for l in x.legs) or len({(l.match_id, l.market) for l in x.legs}) < len(x.legs):
         raise HTTPException(422, "Selecciones no válidas o repetidas en el mismo mercado.")
     with session() as s:
         r = picks.evaluate(s, [l.model_dump() for l in x.legs], u)
         if not r:
             raise HTTPException(409, "Alguna selección ya no está disponible: el partido ha empezado o no tiene datos suficientes.")
         return ok(r)
+
+
+# ------------------------------------------------------------------ crear apuesta
+def sim_of(c):
+    return {"M": [round(float(v), 7) for v in c["M"].ravel()], "mch": c["mch"], "mca": c["mca"], "mk": c["mk"]}
+
+
+def builder_data(s, m, odds):
+    """Jugadores del partido con sus probabilidades, o el motivo por el que no las hay."""
+    if m.status != "scheduled" or m.kickoff <= now():
+        return {"data": None, "why_none": "El partido ya ha empezado o terminado."}
+    b, why = builder.build(s, m.id, odds)
+    return {"data": b, "why_none": why}
+
+
+@app.get("/api/builder/{mid}")
+def get_builder(mid: int, u: User = Me, _=Eng):
+    with session() as s:
+        m = s.get(Match, mid)
+        if not m:
+            raise HTTPException(404, "Ese partido no existe.")
+        odds = STATE.odds(s, mid, u.id); r = builder_data(s, m, odds); md = analysis.match_dict(m)
+        c = STATE.core(mid, odds) if r["data"] else None
+        rows = analysis.market_rows(c, odds, picks.prefs(u)["es_only"]) if c else []
+        for x in rows:
+            x["label"] = label(x["market"], x["sel"], md["home"]["name"], md["away"]["name"])
+        sm = espn.summary(m) if c and m.kickoff - now() < timedelta(hours=3) else None
+        return ok({**r, "match": md, "rows": rows, "sim": sim_of(c) if c else None, "lineups": (sm or {}).get("lineups") or None, "meta": {"phi": STATE.art["phi"], "corr": STATE.art["corr"]}})
 
 
 # ------------------------------------------------------------------ cuotas
@@ -452,7 +487,7 @@ class BetReq(EvalReq):
 
 @app.post("/api/bets")
 def add_bet(x: BetReq, u: User = Me, _=Eng):
-    if any(not valid(l.market, l.sel) for l in x.legs) or len({(l.match_id, l.market) for l in x.legs}) < len(x.legs):
+    if any(not good(l) for l in x.legs) or len({(l.match_id, l.market) for l in x.legs}) < len(x.legs):
         raise HTTPException(422, "Selecciones no válidas.")
     with session() as s:
         for k, b in track.bankroll(s, u).items():
@@ -514,7 +549,7 @@ def notifications(u: User = Me):
         return ok({"items": out})
 
 
-SRC = {"footballdata": "football-data.co.uk: resultados y estadísticas", "fixtures": "football-data.co.uk: cuotas de la jornada", "espn": "ESPN: calendario, escudos y clasificaciones", "live": "ESPN: resultados en directo",
+SRC = {"footballdata": "football-data.co.uk: resultados y estadísticas", "fixtures": "football-data.co.uk: cuotas de la jornada", "espn": "ESPN: calendario, clasificaciones y cuotas de DraftKings", "live": "ESPN: resultados en directo", "players": "ESPN: estadísticas de jugadores",
        "oddsapi": "The Odds API: cuotas", "apifootball": "API-Football: lesiones y cuotas"}
 
 

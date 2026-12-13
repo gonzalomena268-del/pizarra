@@ -51,7 +51,7 @@ export function SlipPanel() {
           <Correl r={r} />
           <div className="grid grid-cols-2 gap-3 pt-1"><Field label="Importe (opcional)"><Input inputMode="decimal" value={stake} onChange={(e: any) => setStake(e.target.value)} placeholder="0" /></Field><Field label="Cuota que te ofrecen"><Input inputMode="decimal" value={price} onChange={(e: any) => setPrice(e.target.value)} placeholder={r.odds ? num(r.odds) : 'Escríbela'} /></Field></div>
           {n(price) > 1 && <p className="text-sm text-soft">Con esa cuota, el valor esperado sin corregir es <b className="num">{sgn(r.prob * n(price) - 1)}</b>.</p>}
-          {n(stake) > 0 && total && <p className="text-sm text-soft">Devolvería {eur(n(stake) * total)} si aciertas. Lo más probable ({pct(1 - r.prob)}) es perder los {eur(n(stake))}.</p>}
+          {n(stake) > 0 && total && <p className="text-sm text-soft">Devolvería {eur(n(stake) * total)} si aciertas. {r.prob < .5 ? <>Lo más probable ({pct(1 - r.prob)}) es perder los {eur(n(stake))}.</> : <>Hay un {pct(1 - r.prob)} de posibilidades de perder los {eur(n(stake))}.</>}</p>}
         </div>}
         {err && <Note kind="warn" className="mt-3">{err}</Note>}
         <div className="flex gap-2 mt-4"><Btn kind="main" className="flex-1" disabled={!r} onClick={save}>Guardar en mi historial</Btn><Btn onClick={clear}>Vaciar</Btn></div>

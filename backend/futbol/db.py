@@ -4,7 +4,7 @@ from __future__ import annotations
 from contextlib import contextmanager
 from datetime import datetime, timezone
 
-from sqlalchemy import (JSON, Boolean, Column, DateTime, Float, ForeignKey, Index, Integer, String, Text,
+from sqlalchemy import (JSON, BigInteger, Boolean, Column, DateTime, Float, ForeignKey, Index, Integer, String, Text,
                         UniqueConstraint, create_engine, event, text)
 from sqlalchemy.orm import declarative_base, sessionmaker
 from sqlalchemy.types import TypeDecorator
@@ -77,6 +77,31 @@ class Match(Base):
     updated_at = Column(UTC, default=now)
     source = Column(String(40))
     __table_args__ = (Index("ix_pair", "comp", "season", "home_id", "away_id"),)
+
+
+class Player(Base):
+    """Jugadores. id: identificador de ESPN."""
+    __tablename__ = "players"
+    id = Column(BigInteger, primary_key=True, autoincrement=False)
+    name = Column(String(120), nullable=False)
+    pos = Column(String(8))                # última posición conocida como titular
+    num = Column(String(4))
+
+
+class Appearance(Base):
+    """Convocatoria y estadísticas reales de un jugador en un partido. mins=0: convocado sin jugar."""
+    __tablename__ = "appearances"
+    match_id = Column(ForeignKey("matches.id", ondelete="CASCADE"), primary_key=True)
+    player_id = Column(ForeignKey("players.id"), primary_key=True, index=True)
+    team_id = Column(ForeignKey("teams.id"), index=True, nullable=False)
+    home = Column(Boolean, nullable=False)
+    starter = Column(Boolean, nullable=False)
+    mins = Column(Integer, nullable=False)
+    pos = Column(String(8))
+    fc = Column(Integer); fa = Column(Integer)     # faltas cometidas / recibidas
+    sh = Column(Integer); sot = Column(Integer)
+    g = Column(Integer); a = Column(Integer)
+    yc = Column(Integer); rc = Column(Integer)
 
 
 class Odd(Base):

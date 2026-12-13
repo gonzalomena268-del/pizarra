@@ -9,7 +9,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "backend"))
 tmp = Path(tempfile.mkdtemp(prefix="pizarra-test-"))
-src = ROOT / "data"
+src = Path(os.environ.get("PIZARRA_ORIGEN", ROOT / "data"))
 if not os.environ.get("DATABASE_URL") and (src / "pizarra.db").exists():
     a, b = sqlite3.connect(src / "pizarra.db"), sqlite3.connect(tmp / "pizarra.db")
     a.backup(b)
