@@ -788,3 +788,8 @@ created_at,comp,season,kickoff,home,away,market,sel,line,prob,prob_model,price,b
 2026-12-13T08:09:57.817118+00:00,SP1,2026,2026-12-14T20:00:00+00:00,Espanyol,Celta Vigo,CA4.5,over,"Más de 4,5 tarjetas",0.5118,0.5118,,,Media,,pz-202612121346
 2026-12-13T08:09:57.817131+00:00,SP1,2026,2026-12-14T20:00:00+00:00,Espanyol,Celta Vigo,1X2,X,Empate,0.31,0.2991,3.2,Bet365,Alta,riesgo,pz-202612121346
 2026-12-13T08:09:57.817144+00:00,SP1,2026,2026-12-14T20:00:00+00:00,Espanyol,Celta Vigo,OU2.5,over,"Más de 2,5 goles",0.4579,0.4442,2.1,Bet365,Media,equilibrada,pz-202612121346
+2026-12-13T10:38:22.505388+00:00,P1,2026,2026-12-14T20:15:00+00:00,Benfica,Braga,1X2,1,Gana Benfica,0.6817,0.6278,1.47,bwin,Alta,conservadora,pz-202612121346
+2026-12-13T10:38:22.505492+00:00,P1,2026,2026-12-14T20:15:00+00:00,Benfica,Braga,OU2.5,over,"Más de 2,5 goles",0.6143,0.5874,1.57,Bet365,Media,equilibrada,pz-202612121346
+2026-12-13T10:38:22.505524+00:00,P1,2026,2026-12-14T20:15:00+00:00,Benfica,Braga,BTTS,yes,Ambos marcan,0.5688,0.5646,,,Media,,pz-202612121346
+2026-12-13T10:38:22.505549+00:00,P1,2026,2026-12-14T20:15:00+00:00,Benfica,Braga,CO9.5,under,"Menos de 9,5 córneres",0.5451,0.5451,,,Media,,pz-202612121346
+2026-12-13T10:38:22.505570+00:00,P1,2026,2026-12-14T20:15:00+00:00,Benfica,Braga,CA4.5,over,"Más de 4,5 tarjetas",0.5557,0.5557,,,Media,,pz-202612121346
