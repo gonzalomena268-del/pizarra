@@ -63,7 +63,7 @@ function Shell() {
     </aside>
     <div className="min-w-0">
       {/* franja de la hora del iPhone: verde para que se lea aunque el sistema la pinte en blanco */}<div aria-hidden className="md:hidden fixed top-0 inset-x-0 z-50 h-[env(safe-area-inset-top)] bg-grass" />
-      <div className="sticky top-0 z-20 bg-bg/95 px-4 md:px-8 pt-[calc(.6rem+env(safe-area-inset-top))] pb-2.5 flex items-center gap-2 justify-between"><Link to="/" className="md:hidden" aria-label="Inicio"><Mark s={34} /></Link><Search /><Bell me={me} refresh={refresh} /></div>
+      <div className="sticky top-0 z-20 bg-bg px-4 md:px-8 pt-[calc(.6rem+env(safe-area-inset-top))] pb-2.5 flex items-center gap-2 justify-between"><Link to="/" className="md:hidden" aria-label="Inicio"><Mark s={34} /></Link><Search /><Bell me={me} refresh={refresh} /></div>
       <main ref={main} className="px-4 md:px-8 pt-4 pb-[calc(7rem+env(safe-area-inset-bottom))] md:pb-16 max-w-[84rem]">
         {STATIC && <Old />}
         <Routes>

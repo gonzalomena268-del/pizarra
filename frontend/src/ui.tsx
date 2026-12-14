@@ -77,10 +77,10 @@ const dayShort2 = (s: string) => new Date(s).toLocaleDateString('es-ES', { weekd
 export function MatchRow({ m, check, onCheck, showDay }: any) {
   return <div className="flex items-stretch">
     {onCheck && <label className="flex items-center pl-3 pr-1 cursor-pointer"><input type="checkbox" checked={check} disabled={!m.p} onChange={onCheck} aria-label={`Seleccionar ${m.home.name} - ${m.away.name}`} className="w-5 h-5 accent-pitch" /></label>}
-    <Link to={'/partido/' + m.id} className="flex-1 min-w-0 grid grid-cols-[3.6rem_1fr_auto] md:grid-cols-[4.5rem_1fr_13rem] items-center gap-3 px-3 py-2.5 hover:bg-raise rounded-lg">
-      <When m={m} day={showDay} />
-      <div className="min-w-0 space-y-0.5">
-        {[['home', 'hg'], ['away', 'ag']].map(([k, g]) => <div key={k} className="flex items-center gap-2"><Crest t={m[k]} s={20} /><span className="truncate">{m[k].name}</span>
+    <Link to={'/partido/' + m.id} className="flex-1 min-w-0 grid grid-cols-[minmax(3rem,auto)_1fr_auto] md:grid-cols-[4.5rem_1fr_13rem] items-center gap-3 px-3 py-2.5 hover:bg-raise rounded-lg">
+      {showDay && m.status === 'scheduled' ? <span className="num text-sm text-soft leading-tight"><span className="block whitespace-nowrap">{cap(dayShort2(m.kickoff))}</span>{time(m.kickoff)}</span> : <When m={m} />}
+      <div className="min-w-0 space-y-1.5">
+        {[['home', 'hg'], ['away', 'ag']].map(([k, g]) => <div key={k} className="flex items-center gap-2"><Crest t={m[k]} s={20} /><span className="min-w-0 leading-tight md:truncate">{m[k].name}</span>
           {(m.status === 'live' || m.status === 'finished') && <span className={`num font-semibold ml-auto md:ml-2 ${m.status === 'live' ? 'text-grass' : ''}`}>{m[g] ?? '-'}</span>}</div>)}
       </div>
       <div className={m.p || m.nodata ? 'w-24 md:w-full' : 'hidden md:block'}>{m.p ? <Bar3 p={m.p} h={6} /> : m.nodata ? <span className="text-[13px] text-mute">Datos insuficientes</span> : null}</div>
