@@ -7,6 +7,7 @@ import numpy as np
 from sqlalchemy import select
 
 
+from ..config import BOOKS_ES
 from ..db import Player
 from . import players as P
 
@@ -54,6 +55,44 @@ def squad(apps, tid, before):
     return {"players": out[:24], "absent": gone, "n": len(ids), "last": float(d.ts.max())}
 
 
+IX = {f"{mk}{ln}": i for i, (mk, ln) in enumerate(LINES)}
+
+
+def final(p, books):
+    """Probabilidades definitivas de un jugador: el modelo y, donde ayuda, el precio de DraftKings. Nunca se contradicen entre sí."""
+    q = np.array([P.mix(p[i], books[i].get("DraftKings"), k) for k, i in IX.items()])
+    g, a, ga = IX["GO0.5"], IX["AS0.5"], IX["GA0.5"]
+    q[ga] = 1 - (1 - p[ga]) * (1 - q[g]) * (1 - q[a]) / ((1 - p[g]) * (1 - p[a]))
+    q[ga] = np.clip(q[ga], max(q[g], q[a]), 0.999)
+    lim = lambda lo, hi: q.__setitem__(IX[lo], min(q[IX[lo]], q[IX[hi]]))      # «2 o más» no puede superar a «1 o más»
+    for lo, hi in (("FC1.5", "FC0.5"), ("FC2.5", "FC1.5"), ("FR1.5", "FR0.5"), ("FR2.5", "FR1.5"), ("TI1.5", "TI0.5"), ("TI2.5", "TI1.5"), ("TP0.5", "TI0.5"), ("TP1.5", "TP0.5"), ("TP1.5", "TI1.5"), ("GO0.5", "TP0.5")):
+        lim(lo, hi)
+    return np.clip(q, 1e-4, 1 - 1e-4)
+
+
+def price(d, p, code):
+    """[cuota, casa]. Primero las casas con licencia en España; después cualquiera; si no hay ninguna, la habitual y casa vacía."""
+    es = {b: v for b, v in d.items() if b in BOOKS_ES} or d
+    if es:
+        b = max(es, key=es.get)
+        return [es[b], b]
+    return [P.typical(p, code), None]
+
+
+def prices(books, p):
+    """Cuota de cada línea. Las aproximadas respetan la escalera: pedir más veces lo mismo nunca paga menos."""
+    out = [price(books[i], p[i], k) for k, i in IX.items()]
+    for mk, (_, ls) in P.PM.items():
+        for a, b in zip(ls, ls[1:]):
+            lo, hi = out[IX[f"{mk}{a}"]], out[IX[f"{mk}{b}"]]
+            if not hi[1]:
+                hi[0] = round(max(hi[0], 1 + 1.8 * (lo[0] - 1)), 2)
+    ga = out[IX["GA0.5"]]
+    if not ga[1]:       # marca o asiste: paga menos que cualquiera de las dos por separado
+        ga[0] = round(max(1 / (1 - (1 - 1 / out[IX["GO0.5"]][0]) * (1 - 1 / out[IX["AS0.5"]][0])), 1.01), 2)
+    return out
+
+
 def build(s, mid, odds):
     """Datos que necesita la pantalla, o (None, motivo)."""
     c = STATE.core(mid, odds)
@@ -61,7 +100,11 @@ def build(s, mid, odds):
         return None, "No hay datos suficientes de estos equipos."
     if STATE.shares is None or not STATE.art["players"]:
         return None, "Las estadísticas de los jugadores se están descargando. La primera vez tarda un rato."
-    key = (mid, round(c["lh"], 4), round(c["la"], 4), round(c["mk"], 4))
+    px = {}      # cuotas reales de jugadores: {mercado: {casa: cuota}}
+    for o in odds:
+        if o["market"][0] == "J" and not o["stale"]:
+            px.setdefault(o["market"], {})[o["book"]] = o["price"]
+    key = (mid, round(c["lh"], 4), round(c["la"], 4), round(c["mk"], 4), hash(tuple(sorted((k, b, v) for k, d in px.items() for b, v in d.items()))))
     if key in STATE.builders:
         return STATE.builders[key], None
     r, cal, S, A = c["row"], STATE.art["players"], STATE.shares, STATE.apps
@@ -88,11 +131,11 @@ def build(s, mid, odds):
         hist = A[A.player_id.isin(ids) & (A.ts < ts) & (A.mins > 0)]
         for i, (pid, st, pl) in enumerate(q["players"]):
             h = hist[hist.player_id == pid]; m90 = h.mins.sum() / 90; n = len(h)
-            L = P.lg(pr[i]); sds = np.array([min(sd[P.SRC.get(mk, "g")][i] * 1.1, 1.2) for mk, _ in LINES])
+            bk = [px.get(f"J{pid}.{mk}{ln}", {}) for mk, ln in LINES]; pi = final(pr[i], bk); L = P.lg(pi); sds = np.array([min(sd[P.SRC.get(mk, "g")][i] * 1.1, 1.2) for mk, _ in LINES])
             conf = [round(100 * (0.35 * min(n / 15, 1) + 0.65 * rel[x]) * (1 if rel[x] else 0.5)) for x in LINES]
             out["players"].append({"id": pid, "name": names[pid].name, "num": names[pid].num, "side": side, "grp": int(grp[i]), "starts": st, "played": pl, "of": q["n"], "n": n, "mins": round(float(S.mins.get(pid, 78))),
                                    "p90": [round(float(h[k].sum() / m90), 2) for k in P.STATS], "mu": [round(float(mu[k][i]), 4) for k in P.STATS],
-                                   "p": [round(float(v), 4) for v in pr[i]], "lo": [round(float(v), 4) for v in 1 / (1 + np.exp(-(L - 1.28 * sds)))], "hi": [round(float(v), 4) for v in 1 / (1 + np.exp(-(L + 1.28 * sds)))], "conf": conf})
+                                   "p": [round(float(v), 4) for v in pi], "px": prices(bk, pi), "lo": [round(float(v), 4) for v in 1 / (1 + np.exp(-(L - 1.28 * sds)))], "hi": [round(float(v), 4) for v in 1 / (1 + np.exp(-(L + 1.28 * sds)))], "conf": conf})
         out["absent"] += [{"id": i, "name": names[i].name, "side": side, "starts": st, "of": n} for i, st, n in q["absent"]]
         out["squad"][side] = q["last"] * 86400000
         out["tot"][side] = [round(float(t[k]), 4) for k in P.STATS]
@@ -113,7 +156,7 @@ def rows(b, match, only=None):
                 continue
             sc = p["conf"][j]; k = {"GA": "g"}.get(mk, P.SRC.get(mk)); v = p["p90"][P.STATS.index(k)] + (p["p90"][P.STATS.index("a")] if mk == "GA" else 0)
             what = {"FC": "faltas cometidas", "FR": "faltas recibidas", "TI": "tiros", "TP": "tiros a puerta", "GO": "goles", "AS": "asistencias", "GA": "goles y asistencias", "TA": "tarjetas"}[mk]
-            res.append({"market": market, "sel": "over", "prob": p["p"][j], "prob_model": p["p"][j], "range": [p["lo"][j], p["hi"][j]], "fair": round(1 / p["p"][j], 2), "odds": None, "book": None, "odds_at": None, "odds_stale": None,
+            res.append({"market": market, "sel": "over", "prob": p["p"][j], "prob_model": p["p"][j], "range": [p["lo"][j], p["hi"][j]], "fair": round(1 / p["p"][j], 2), "est": p["px"][j][0], "est_book": p["px"][j][1], "odds": None, "book": None, "odds_at": None, "odds_stale": None,
                         "odds_age_h": None, "odds_manual": None, "implied": None, "implied_fair": None, "edge": None, "edge_fair": None, "ev": None, "ev_raw": None,
                         "confidence": {"score": sc, "level": "Alta" if sc >= 78 else "Media" if sc >= 50 else "Baja", "data": round(min(p["n"] / 15, 1), 2), "agree": None, "reliability": None},
                         "label": label(p["name"], mk, ln), "market_name": P.PM[mk][0], "player": p["id"], "match": match,

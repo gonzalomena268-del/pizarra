@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useState } from 'react'
 import { api, eur, num, pct, sgn } from './lib'
-import { Btn, Ev, Field, Icon, Input, Note } from './ui'
+import { Btn, Ev, Field, Icon, Input, Note, price as cuota } from './ui'
 
 const Ctx = createContext<any>(null)
 export const useSlip = () => useContext(Ctx)
@@ -45,12 +45,12 @@ export function SlipPanel() {
       <div className="flex items-center justify-between mb-3"><h2>Mi boleto</h2><Btn kind="ghost" className="!px-2" aria-label="Cerrar" autoFocus onClick={() => setOpen(false)}><Icon n="x" /></Btn></div>
       {msg && <Note className="mb-3">{msg}</Note>}
       {!legs.length ? !msg && <p className="text-mute">Añade selecciones desde cualquier partido.</p> : <>
-        <ul className="divide-y divide-line">{legs.map((l: any, i: number) => { const x = r?.legs?.find((q: any) => q.match.id === l.match_id && q.market === l.market && q.sel === l.sel); return <li key={i} className="py-2.5 flex items-center gap-3"><div className="min-w-0 flex-1"><div className="font-medium">{l.label}</div><div className="text-sm text-mute truncate">{l.home} - {l.away}</div></div><div className="text-right num text-sm"><div>{x ? pct(x.prob, 1) : ''}</div><div className="text-mute">{x ? (x.odds ? num(x.odds) : 'Sin cuota') : ''}</div></div><Btn kind="ghost" className="!px-2" aria-label={'Quitar ' + l.label} onClick={() => toggle(l)}><Icon n="x" s={17} /></Btn></li> })}</ul>
+        <ul className="divide-y divide-line">{legs.map((l: any, i: number) => { const x = r?.legs?.find((q: any) => q.match.id === l.match_id && q.market === l.market && q.sel === l.sel); return <li key={i} className="py-2.5 flex items-center gap-3"><div className="min-w-0 flex-1"><div className="font-medium">{l.label}</div><div className="text-sm text-mute truncate">{l.home} - {l.away}</div></div><div className="text-right num text-sm"><div>{x ? pct(x.prob, 1) : ''}</div><div className="text-mute">{x ? 'cuota ' + cuota(x) : ''}</div></div><Btn kind="ghost" className="!px-2" aria-label={'Quitar ' + l.label} onClick={() => toggle(l)}><Icon n="x" s={17} /></Btn></li> })}</ul>
         {r && <div className="mt-3 space-y-3">
           <Totals r={r} />
           <Correl r={r} />
           <div className="grid grid-cols-2 gap-3 pt-1"><Field label="Importe (opcional)"><Input inputMode="decimal" value={stake} onChange={(e: any) => setStake(e.target.value)} placeholder="0" /></Field><Field label="Cuota que te ofrecen"><Input inputMode="decimal" value={price} onChange={(e: any) => setPrice(e.target.value)} placeholder={r.odds ? num(r.odds) : 'Escríbela'} /></Field></div>
-          {n(price) > 1 && <p className="text-sm text-soft">Con esa cuota, el valor esperado sin corregir es <b className="num">{sgn(r.prob * n(price) - 1)}</b>.</p>}
+          {n(price) > 1 && <p className="text-sm text-soft">{r.prob * n(price) > 1 ? <>Paga más de los {num(r.fair)} que harían falta según Pizarra</> : <>Paga menos de los {num(r.fair)} que harían falta para que compense</>}: valor esperado <b className="num">{sgn(r.prob * n(price) - 1)}</b>.</p>}
           {n(stake) > 0 && total && <p className="text-sm text-soft">Devolvería {eur(n(stake) * total)} si aciertas. {r.prob < .5 ? <>Lo más probable ({pct(1 - r.prob)}) es perder los {eur(n(stake))}.</> : <>Hay un {pct(1 - r.prob)} de posibilidades de perder los {eur(n(stake))}.</>}</p>}
         </div>}
         {err && <Note kind="warn" className="mt-3">{err}</Note>}
@@ -63,8 +63,8 @@ export function SlipPanel() {
 
 export const Totals = ({ r }: any) => <dl className="grid grid-cols-2 sm:grid-cols-4 gap-3 bg-black rounded-lg p-3 num">
   <div><dt className="text-[13px] text-mute">Acertarla</dt><dd className="text-xl font-semibold wide">{pct(r.prob, 1)}</dd><dd className="text-[12px] text-mute">entre {pct(r.range[0])} y {pct(r.range[1])}</dd></div>
-  <div><dt className="text-[13px] text-mute">Cuota total</dt><dd className="text-xl font-semibold wide">{r.odds ? num(r.odds) : '—'}</dd><dd className="text-[12px] text-mute">justa: {num(r.fair)}</dd></div>
-  <div><dt className="text-[13px] text-mute">Valor esperado</dt><dd className="text-xl wide"><Ev v={r.ev} className="!font-semibold" /></dd>{r.ev_raw != null && <dd className="text-[12px] text-mute">{sgn(r.ev_raw)} sin corregir</dd>}</div>
+  <div><dt className="text-[13px] text-mute">{r.odds ? 'Cuota total' : 'Cuota aproximada'}</dt><dd className="text-xl font-semibold wide">{r.odds ? num(r.odds) : '≈ ' + num(r.est)}</dd><dd className="text-[12px] text-mute">compensa desde {num(r.fair)}</dd></div>
+  <div><dt className="text-[13px] text-mute">Valor esperado</dt><dd className="text-xl wide"><Ev v={r.ev ?? r.ev_est} className="!font-semibold" /></dd><dd className="text-[12px] text-mute">{r.ev_raw != null ? sgn(r.ev_raw) + ' sin corregir' : 'con la cuota aproximada'}</dd></div>
   <div><dt className="text-[13px] text-mute">Riesgo</dt><dd className={`text-xl font-semibold wide ${r.risk === 'Moderado' ? '' : 'text-warn'}`}>{r.risk}</dd><dd className="text-[12px] text-mute">falla {pct(1 - r.prob)} de las veces</dd></div>
 </dl>
-export const Correl = ({ r }: any) => <>{r.odds_note && <Note>{r.odds_note}</Note>}{r.correlations.map((c: any) => <Note key={c.match + c.legs.join()}><b className="font-semibold">{c.legs.join(' + ')}</b> ({c.match}). {c.text}</Note>)}{r.notes.map((t: string) => <Note key={t}>{t}</Note>)}</>
+export const Correl = ({ r }: any) => <>{r.odds_note && <Note>{r.odds_note} La aproximada se calcula {r.est_real ? <>con las cuotas publicadas de cada selección ({r.est_books.join(' y ')})</> : <>con el margen habitual de las casas, porque falta alguna cuota</>}. La de tu casa puede ser distinta: escríbela abajo.</Note>}{r.correlations.map((c: any) => <Note key={c.match + c.legs.join()}><b className="font-semibold">{c.legs.join(' + ')}</b> ({c.match}). {c.text}</Note>)}{r.notes.map((t: string) => <Note key={t}>{t}</Note>)}</>

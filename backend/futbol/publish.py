@@ -121,7 +121,7 @@ def rows_of(s, m):
             conf[x["market"]] = x["confidence"]
             rows.append([x["market"], x["sel"], x["prob"], x["prob_model"], *x["range"], x["implied_fair"], x["label"], [t(r) for r in x["reasons"]], [t(r) for r in x["risks"] if not r.startswith("Cuota publicada")]])
         c = STATE.core(m.id, odds)
-        day = {"rows": rows, "conf": conf, "txt": txt, "odds": [[o["book"], o["market"], o["sel"], o["price"], o["source"], o["at"], int(o["es"])] for o in odds], "lh": p["lh"], "la": p["la"]}
+        day = {"rows": rows, "conf": conf, "txt": txt, "odds": [[o["book"], o["market"], o["sel"], o["price"], o["source"], o["at"], int(o["es"])] for o in odds if o["market"] in MARKETS], "lh": p["lh"], "la": p["la"]}
         p["sim"] = main.sim_of(c); a["bl"] = main.builder_data(s, m, odds)
     else:
         day = None

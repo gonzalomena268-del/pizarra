@@ -71,8 +71,8 @@ def settle_all(s):
             else:
                 price = b.price or 0
                 for x, l in zip(st, b.legs):
-                    if x == "void":     # sin cuota propia (crear apuesta) se descuenta de forma aproximada con su probabilidad
-                        price = price / l["odds"] if l.get("odds") else max(price * l["prob"], 1.0)
+                    if x == "void":     # sin cuota propia (crear apuesta) se descuenta con el precio habitual de esa selección
+                        price = max(price / (l.get("odds") or l.get("est") or 1 / l["prob"]), 1.0)
                 s.add(BetResult(bet_id=b.id, won=True, returned=round((b.stake or 0) * price, 2)))
             n += 1
     s.flush()

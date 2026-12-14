@@ -168,7 +168,7 @@ def joint(legs):
             pj = float(mask.mean())
             if b:     # la simulación aporta la relación entre selecciones; cada probabilidad suelta es la ya calibrada
                 pj = min(pj * fix, min(x[2] for x in ls))
-            groups.append({"legs": [(x[0], x[1]) for x in ls], "naive": round(naive, 4), "joint": round(pj, 4)})
+            groups.append({"id": c["id"], "legs": [(x[0], x[1]) for x in ls], "naive": round(naive, 4), "joint": round(pj, 4)})
         total *= pj
         sd = max((log(r[1] / (1 - r[1])) - log(p / (1 - p))) / 1.28 if pb else STATE.sd_for(c, mk) for mk, _, p, r, pb in ls)
         q = min(max(pj, 1e-4), 1 - 1e-4)
@@ -189,7 +189,7 @@ def describe(s, xs):
     total = None if missing or same else round(float(np.prod([x["odds"] for x in xs])), 2)
     cors = []
     for g in groups:
-        x0 = [x for x in xs if (x["market"], x["sel"]) in g["legs"]]
+        x0 = [x for x in xs if (x["market"], x["sel"]) in g["legs"] and x["match"]["id"] == g["id"]]
         d = g["joint"] / g["naive"] - 1 if g["naive"] else 0
         cors.append({"match": f"{x0[0]['match']['home']['name']} - {x0[0]['match']['away']['name']}", "legs": [x["label"] for x in x0], "joint": g["joint"], "naive": g["naive"],
                      "text": ("No pueden cumplirse a la vez." if g["joint"] < 1e-4 else f"Correlación {'positiva' if d > 0.02 else 'negativa' if d < -0.02 else 'casi nula'}: juntas aciertan un {100 * g['joint']:.1f}\u00a0% de las veces, frente al {100 * g['naive']:.1f}\u00a0% si fueran independientes.".replace(".", ",").replace("independientes,", "independientes."))})
@@ -200,7 +200,13 @@ def describe(s, xs):
     for (cn, mk), ids in comps.items():
         if len(ids) >= 3:
             notes.append(f"{len(ids)} selecciones del mismo tipo ({mk.lower()}) en {cn}: si el modelo se equivoca con esa liga, fallan juntas.")
-    out = {"legs": [clean(x) for x in explain(s, [dict(x) for x in xs])], "prob": round(p, 4), "range": [round(rg[0], 4), round(rg[1], 4)], "naive": round(naive, 4), "odds": total,
+    est = float(np.prod([x["est"] for x in xs]))
+    for g in groups:      # en un mismo partido la casa descuenta la relación entre selecciones; nunca paga menos que la mejor de ellas
+        es = [x["est"] for x in xs if (x["market"], x["sel"]) in g["legs"] and x["match"]["id"] == g["id"]]; full = float(np.prod(es))
+        est *= min(max(full * g["naive"] / max(g["joint"], 1e-4), max(es)), full) / full
+    est = round(total or est, 2)
+    out = {"est": est, "est_real": all(x["est_book"] for x in xs), "est_books": sorted({x["est_book"] for x in xs if x["est_book"]}), "ev_est": round(p * est - 1, 4),
+           "legs": [clean(x) for x in explain(s, [dict(x) for x in xs])], "prob": round(p, 4), "range": [round(rg[0], 4), round(rg[1], 4)], "naive": round(naive, 4), "odds": total,
            "fair": round(1 / p, 2) if p > 1e-4 else None, "implied": round(1 / total, 4) if total else None, "ev": round((1 + float(np.prod([1 + x["ev"] for x in xs])) - 1) - 1, 4) if total else None, "ev_raw": round(p * total - 1, 4) if total else None, "risk": risk_level(p),
            "correlations": cors, "notes": notes, "odds_note": ("Con varias selecciones del mismo partido, la casa fija su propia cuota: no es el producto de las individuales." if same else
                                                                f"Falta la cuota de: {', '.join(missing)}." if missing else None)}

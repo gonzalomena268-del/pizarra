@@ -239,3 +239,45 @@ def test_parse_free_odds():
     d = {"odds": [{"moneyline": {"home": q("", "+220"), "away": q("", "+110"), "draw": q("", "+280")}, "total": {"over": q("o2.5", "-140"), "under": q("u2.5", "+110")}}]}
     assert parse_odds(d) == [("1X2", "1", 3.2), ("1X2", "X", 3.8), ("1X2", "2", 2.1), ("OU2.5", "over", 1.714), ("OU2.5", "under", 2.1)]
     assert parse_odds({}) == [] and parse_odds({"odds": [None]}) == [] and parse_odds({"odds": [{"moneyline": {"home": q("", "OFF")}}]}) == []
+
+
+def test_parse_prices():
+    """Cuotas de jugadores y de partido: la primera fila de cada línea es «más»; lo que no cuadra se descarta."""
+    from futbol.sources.prices import frac, parse_b365, parse_props
+    ref = lambda k, i: {k[:-1]: {"$ref": f"http://x/{k}/{i}?lang=en"}}
+    row = lambda n, v, t=None, **k: {"type": {"name": n}, "current": {"over": {"value": v}, **({"target": {"value": t}} if t else {})}, **k}
+    r = parse_props([row("Fouls Committed Milestones", 1.5, 2.0, **ref("athletes", 7)), row("To Receive a Card", 2.7, **ref("athletes", 7)), row("Shots Milestones", 9.0, 6.0, **ref("athletes", 7)),
+                     row("Both Teams To Score", 1.8), row("Both Teams To Score", 2.0), row("Total Corners", 1.71, 8.5), row("Total Corners", 2.15, 9.5), row("Total Corners", 2.0, 8.5), row("Total Corners", 1.6, 9.5),
+                     row("Team Total Goals", 2.65, 1.5, **ref("teams", 1)), row("Team Total Goals", 1.4, 1.5, **ref("teams", 1)), row("Team Total Goals", 3.0, 0.5, **ref("teams", 2)), row("Team Total Goals", 3.0, 0.5, **ref("teams", 2)),
+                     row("Double Chance", 1.5, **ref("teams", 1)), row("Double Chance", 1.4, **ref("teams", 2)), row("Double Chance", 1.36)], "1", "2")
+    d = {(m, s): v for m, s, v in r}
+    assert d[("J7.FC1.5", "over")] == 1.5 and d[("J7.TA0.5", "over")] == 2.7 and not any(m.startswith("J7.TI") for m, _ in d)
+    assert d[("BTTS", "yes")] == 1.8 and d[("CO8.5", "over")] == 1.71 and d[("CO9.5", "under")] == 1.6 and d[("HG1.5", "under")] == 1.4
+    assert d[("DC", "1X")] == 1.5 and d[("DC", "12")] == 1.36 and ("AG0.5", "over") not in d
+    assert frac("10/11") == 1.909 and frac("x") is None and frac(None) is None
+    b = {"bettingOdds": {"teamOdds": {"preMatchFullTimeResultHome": {"value": "4/5"}, "preMatchFullTimeResultDraw": {"value": "14/5"}, "preMatchFullTimeResultAway": {"value": "16/5"}, "preMatchOverUnderHandicap": {"value": "2.75"},
+                         "preMatchGoalLineOver": {"value": "7/8"}, "preMatchGoalLineUnder": {"value": "39/40"}}, "playerOdds": {"preMatchAnyTimeGoalScorer": [{"player": "José Pérez", "value": "6/5"}, {"player": "Otro"}]}}}
+    assert parse_b365(b, {"jose perez": 9}) == [("1X2", "1", 1.8), ("1X2", "X", 3.8), ("1X2", "2", 4.2), ("J9.GO0.5", "over", 2.2)] and parse_b365(None, {}) == []
+
+
+def test_best_price_ignores_gone_odds():
+    """Una cuota vieja y más alta que las de hoy no se enseña como si siguiera existiendo."""
+    from futbol.engine.analysis import best_price
+    o = lambda p, stale=False, es=True, book="Bet365": {"price": p, "stale": stale, "es": es, "manual": False, "book": book}
+    dk = lambda p: o(p, es=False, book="DraftKings")
+    assert best_price([o(3.0, True), dk(2.75)])["book"] == "DraftKings" and best_price([o(3.0, True), dk(2.95)])["price"] == 3.0
+    assert best_price([o(3.0, True), o(2.6)])["price"] == 2.6 and best_price([dk(2.75)]) is None and best_price([dk(2.75)], False)["price"] == 2.75
+
+
+def test_combo_price_is_what_a_house_pays(c, per):
+    """Crear apuesta: la cuota aproximada sale de las cuotas de cada selección y no de la probabilidad de Pizarra."""
+    if STATE.shares is None:
+        pytest.skip("sin datos de jugadores")
+    ms = [m for m in c.get("/api/matches", params=per).json()["items"] if m.get("p")]
+    d = next(x for x in (c.get(f"/api/builder/{m['id']}").json() for m in ms) if x["data"]); b, mid = d["data"], d["match"]["id"]
+    L = {k: i for i, k in enumerate(b["lines"])}
+    for p in b["players"]:
+        assert all(v > 1 for v, _ in p["px"]) and all(v * q <= 1.01 for v, q in ((p["px"][L[k]][0], p["p"][L[k]]) for k in ("FC0.5", "FR0.5", "TI0.5", "GO0.5", "TP0.5")) if v < 20)      # sin cuota publicada nunca se promete valor
+    ps = [p for p in b["players"] if p["grp"] > 1][:3]; legs = [{"match_id": mid, "market": f"J{p['id']}.FC0.5", "sel": "over"} for p in ps]
+    r = c.post("/api/combos/evaluate", json={"legs": legs}).json(); es = [x["est"] for x in r["legs"]]
+    assert r["odds"] is None and max(es) <= r["est"] + 0.01 and r["est"] <= np.prod(es) + 0.01 and r["est"] < r["fair"] and r["ev_est"] == pytest.approx(r["prob"] * r["est"] - 1, abs=0.01)

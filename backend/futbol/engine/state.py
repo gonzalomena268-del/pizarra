@@ -85,13 +85,19 @@ class State:
 
     @staticmethod
     def consensus(odds, market):
-        """Media de probabilidades sin margen de los operadores con el mercado completo."""
+        """Media de probabilidades sin margen de los operadores con el mercado completo. Si alguno tiene cuotas de hoy, solo cuentan esos."""
         sels = MARKETS[market][1]
-        by = {}
-        for o in odds:
-            if o["market"] == market and not o["manual"]:
-                by.setdefault(o["book"], {})[o["sel"]] = o["price"]
-        full = [[b[x] for x in sels] for b in by.values() if all(x in b for x in sels)]
+        for now_ in (True, False):
+            by = {}
+            for o in odds:
+                if o["market"] == market and not o["manual"] and not (now_ and o["stale"]):
+                    by.setdefault(o["book"], {})[o["sel"]] = o["price"]
+            full = [[b[x] for x in sels] for b in by.values() if all(x in b for x in sels)]
+            if full:
+                break
+        if market == "DC" and full:     # cada resultado cuenta en dos de las tres opciones: suman 2
+            q = 1 / np.array(full)
+            return np.minimum(2 * q / q.sum(1, keepdims=True), 0.999).mean(0)
         return devig(full).mean(0) if full else None
 
     # --------------------------------------------------------------- análisis
@@ -100,7 +106,7 @@ class State:
         r = self.rows.get(mid)
         if not r:
             return None
-        key = (mid, tuple(sorted((o["book"], o["market"], o["sel"], o["price"]) for o in odds if not o["manual"])))
+        key = (mid, tuple(sorted((o["book"], o["market"], o["sel"], o["price"], o["stale"]) for o in odds if not o["manual"] and o["market"] in MARKETS)))
         if key in self.cache:
             return self.cache[key]
         row, pr, art = r["row"], r["pr"], self.art

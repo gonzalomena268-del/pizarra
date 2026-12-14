@@ -14,7 +14,7 @@ from . import track
 from .config import COMPS, CUPS, DATA, ROOT
 from .db import KV, Match, User, kv_get, kv_set, now, session
 from .engine.state import STATE
-from .sources import espn, external, footballdata, players
+from .sources import espn, external, footballdata, players, prices
 
 BATCH = 600      # partidos con datos de jugadores que se descargan en cada vuelta (None: todos)
 STATUS = {"phase": "iniciando", "busy": False, "error": None, "last_client": 0.0}
@@ -107,6 +107,8 @@ def tick():
             for c in cs:
                 step("oddsapi", lambda c=c: external.odds_api(c))
         step("players", sync_players)
+        STATUS["phase"] = "Consultando las cuotas de las casas"
+        step("prices", lambda: prices.sync(log=lambda *_: None))
         mark("data"); after_data()
     elif STATUS.get("backlog"):
         step("players", sync_players); after_data()

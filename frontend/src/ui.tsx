@@ -116,8 +116,10 @@ export function Pick({ x, rank }: any) {
     <Why x={x} />
   </article>
 }
+/** Cuota real de una casa o, si ninguna la ha publicado, la habitual con «≈» delante. */
+export const price = (x: any) => x.odds ? num(x.odds) : !x.est_book && x.est > 30 ? '—' : (x.est_book ? '' : '≈ ') + num(x.est)
 export const Figures = ({ x }: any) => <dl className="grid grid-cols-4 gap-2 mt-3 num">
-  {[['Probabilidad', pct(x.prob, 1), `${Math.round(x.range[0] * 100)} a ${pct(x.range[1])}`], ['Cuota justa', num(x.fair), ''], ['Cuota', x.odds ? num(x.odds) : '—', x.book ? <>{x.book}{x.odds_stale && <span className="block text-warn">del {stamp(x.odds_at)}</span>}</> : 'Sin cuota']].map(([a, b, c]: any) =>
+  {[['Probabilidad', pct(x.prob, 1), `${Math.round(x.range[0] * 100)} a ${pct(x.range[1])}`], ['Cuota', price(x), x.book ? <>{x.book}{x.odds_stale && <span className="block text-warn">del {stamp(x.odds_at)}</span>}</> : x.est_book || 'aproximada'], ['Compensa desde', num(x.fair), '']].map(([a, b, c]: any) =>
     <div key={a}><dt className="text-[13px] text-mute leading-tight">{a}</dt><dd className="font-semibold text-[17px]">{b}</dd><dd className="text-[12px] text-mute leading-tight">{c}</dd></div>)}
   <div><dt className="text-[13px] text-mute leading-tight" title="Valor esperado por cada euro apostado">Valor<span className="hidden sm:inline"> esperado</span></dt><dd className="text-[17px]"><Ev v={x.ev} className="!font-semibold" /></dd>{x.ev_raw != null && <dd className="text-[12px] text-mute leading-tight">{sgn(x.ev_raw)} sin corregir</dd>}</div>
 </dl>

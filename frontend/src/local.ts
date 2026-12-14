@@ -1,7 +1,7 @@
 // Versión sin servidor: responde a las mismas rutas que la API con los archivos publicados por GitHub,
 // los marcadores en directo de ESPN y lo que el usuario guarda en este dispositivo.
 import { ApiError } from './lib'
-import { gauss, hit, maskOf, NSIM, player, playerRows, rng, samplePlayers, simulate, value } from './sim'
+import { gauss, hit, maskOf, NSIM, player, playerRows, rng, samePrice, samplePlayers, simulate, value } from './sim'
 export { cdf, hit, ppf } from './sim'
 
 const BASE = import.meta.env.BASE_URL + 'd/'
@@ -118,14 +118,21 @@ function oddsOf(d: any, id: any) {
   for (const x of manual(id)) o.push({ ...x, source: 'manual', manual: true, es: true })
   return o.map((x: any) => { const h = (now() - ms(x.at)) / 36e5; return { ...x, age_h: rd(h, 1), stale: h > 24 } }).filter((x: any) => x.manual || x.age_h <= 96)
 }
+const TEAM_MARGIN = 1.06      // margen habitual por selección en los mercados de partido
+/** La mejor cuota vigente de las casas elegidas. Una de hace más de 24 h solo vale si ninguna casa paga hoy claramente menos. */
+function bestPrice(xs: any[], esOnly: boolean) {
+  const top = (q: any[]) => q.reduce((a, o) => !a || o.price > a.price ? o : a, null), ok = xs.filter(o => o.es || !esOnly), fresh = ok.filter(o => o.manual || !o.stale)
+  if (fresh.length || !ok.length) return top(fresh)
+  const old = top(ok), cur = top(xs.filter(o => !o.stale)); return cur && cur.price < .97 * old.price ? cur : old
+}
 function rowsOf(s: any, m: any, d: any, esOnly: boolean) {
-  const best = new Map<string, any>(), adj = s.meta.ev_adj || { a: 0, b: 1 }
-  for (const o of oddsOf(d, m.id)) { const k = o.market + '|' + o.sel; if ((o.es || !esOnly) && (!best.has(k) || o.price > best.get(k).price)) best.set(k, o) }
+  const by = new Map<string, any[]>(), adj = s.meta.ev_adj || { a: 0, b: 1 }
+  for (const o of oddsOf(d, m.id)) { const k = o.market + '|' + o.sel; by.set(k, [...(by.get(k) || []), o]) }
   return d.rows.map(([market, sel, prob, pm, lo, hi, q, label, rs, ks]: any) => {
-    const o = best.get(market + '|' + sel), p = Math.min(Math.max(prob, .001), .999), raw = o ? p * o.price - 1 : null
+    const l = by.get(market + '|' + sel) || [], o = bestPrice(l, esOnly), e = o || bestPrice(l, false), p = Math.min(Math.max(prob, .001), .999), raw = o ? p * o.price - 1 : null
     const risks = ks.map((i: number) => d.txt[i])
     if (o && o.age_h > 24) risks.unshift(`Cuota publicada hace ${es(o.age_h, 0)} horas: compruébala antes de decidir, puede haber cambiado.`)
-    return { market, sel, prob, prob_model: pm, range: [lo, hi], fair: rd(1 / p, 2), odds: o?.price ?? null, book: o?.book ?? null, odds_at: o?.at ?? null, odds_stale: o?.stale ?? null, odds_age_h: o?.age_h ?? null, odds_manual: o?.manual ?? null,
+    return { market, sel, prob, prob_model: pm, range: [lo, hi], fair: rd(1 / p, 2), est: e?.price ?? rd(Math.max(1 / (p * TEAM_MARGIN), 1.01), 2), est_book: e?.book ?? null, odds: o?.price ?? null, book: o?.book ?? null, odds_at: o?.at ?? null, odds_stale: o?.stale ?? null, odds_age_h: o?.age_h ?? null, odds_manual: o?.manual ?? null,
       implied: o ? rd(1 / o.price) : null, implied_fair: q, edge: o ? rd(p - 1 / o.price) : null, edge_fair: q ? rd(p - q) : null, ev_raw: raw == null ? null : rd(raw), ev: raw == null ? null : rd(Math.min(raw, adj.a + adj.b * raw)),
       confidence: d.conf[market], label, market_name: s.names[market].name, reasons: rs.map((i: number) => d.txt[i]), risks: risks.slice(0, 5), match: m }
   })
@@ -172,9 +179,9 @@ async function ranking(s: any, list: any[]) {
 const sdOf = (x: any) => { const p = Math.min(Math.max(x.prob, 1e-4), 1 - 1e-4), hi = Math.min(Math.max(x.range[1], 1e-4), 1 - 1e-4), L = (q: number) => Math.log(q / (1 - q)); return Math.max((L(hi) - L(p)) / 1.28, 0) }
 async function describe(s: any, xs: any[]) {
   const by = new Map<number, any[]>(); for (const x of xs) by.set(x.match.id, [...(by.get(x.match.id) || []), x])
-  const r = rng(11), noise = new Float64Array(4000).fill(1), cors: any[] = []; let p = 1
+  const r = rng(11), noise = new Float64Array(4000).fill(1), cors: any[] = []; let p = 1, est = 1
   for (const [id, ls] of by) {
-    let pj = ls[0].prob
+    let pj = ls[0].prob, ej = ls[0].est
     if (ls.length > 1) {
       const f = await file(`m/${id}.json`), sim = f?.prediction?.sim; if (!sim) fail('No se puede calcular esa combinación ahora mismo.')
       const g = simulate(id, sim, s.meta), ids = [...new Set(ls.map(x => x.player).filter(Boolean))] as number[], b = f.bl?.data, pl = ids.length ? samplePlayers(g, b, ids, sim.mk, id) : null
@@ -183,10 +190,10 @@ async function describe(s: any, xs: any[]) {
       pj = n / NSIM
       // la simulación aporta la relación entre selecciones; cada probabilidad suelta es la ya calibrada
       if (pl) pj = Math.min(ls.reduce((a, x, i) => a * x.prob / Math.max(ms_[i].reduce((q, v) => q + v, 0) / NSIM, 1e-4), pj), ...ls.map(x => x.prob))
-      const nv = ls.reduce((a, x) => a * x.prob, 1), d = nv ? pj / nv - 1 : 0
+      const nv = ls.reduce((a, x) => a * x.prob, 1); ej = samePrice(ls.map(x => x.est), nv, pj); const d = nv ? pj / nv - 1 : 0
       cors.push({ match: `${ls[0].match.home.name} - ${ls[0].match.away.name}`, legs: ls.map(x => x.label), joint: rd(pj), naive: rd(nv), text: pj < 1e-4 ? 'No pueden cumplirse a la vez.' : `Correlación ${d > .02 ? 'positiva' : d < -.02 ? 'negativa' : 'casi nula'}: juntas aciertan un ${es(100 * pj)} % de las veces, frente al ${es(100 * nv)} % si fueran independientes.` })
     }
-    p *= pj; const q = Math.min(Math.max(pj, 1e-4), 1 - 1e-4), l = Math.log(q / (1 - q)), sd = Math.max(...ls.map(sdOf))
+    p *= pj; est *= ej; const q = Math.min(Math.max(pj, 1e-4), 1 - 1e-4), l = Math.log(q / (1 - q)), sd = Math.max(...ls.map(sdOf))
     for (let i = 0; i < 4000; i++) noise[i] *= 1 / (1 + Math.exp(-(l + sd * gauss(r))))
   }
   noise.sort()
@@ -194,7 +201,8 @@ async function describe(s: any, xs: any[]) {
   const g = new Map<string, Set<number>>(), notes: string[] = []
   for (const x of xs) { const k = x.match.comp.name + '|' + x.market_name; g.set(k, (g.get(k) || new Set()).add(x.match.id)) }
   for (const [k, ids] of g) if (ids.size >= 3) { const [c, m] = k.split('|'); notes.push(`${ids.size} selecciones del mismo tipo (${m.toLowerCase()}) en ${c}: si el modelo se equivoca con esa liga, fallan juntas.`) }
-  return { legs: xs, prob: rd(p), range: [rd(noise[400]), rd(noise[3599])], naive: rd(xs.reduce((a, x) => a * x.prob, 1)), odds: total, fair: p > 1e-4 ? rd(1 / p, 2) : null, implied: total ? rd(1 / total) : null,
+  est = total ?? rd(est, 2)
+  return { est, est_real: xs.every(x => x.est_book), est_books: [...new Set(xs.map(x => x.est_book).filter(Boolean))].sort(), ev_est: rd(p * est - 1), legs: xs, prob: rd(p), range: [rd(noise[400]), rd(noise[3599])], naive: rd(xs.reduce((a, x) => a * x.prob, 1)), odds: total, fair: p > 1e-4 ? rd(1 / p, 2) : null, implied: total ? rd(1 / total) : null,
     ev: total ? rd(xs.reduce((a, x) => a * (1 + x.ev), 1) - 1) : null, ev_raw: total ? rd(p * total - 1) : null, risk: p >= .45 ? 'Moderado' : p >= .2 ? 'Alto' : p >= .05 ? 'Muy alto' : 'Extremo', correlations: cors, notes,
     odds_note: same ? 'Con varias selecciones del mismo partido, la casa fija su propia cuota: no es el producto de las individuales.' : missing.length ? `Falta la cuota de: ${missing.join(', ')}.` : null }
 }
@@ -284,7 +292,7 @@ async function bets(s: any) {
     const st = await Promise.all(b.legs.map((l: any) => legState(s, l))); b.legs.forEach((l: any, i: number) => { if (l.state !== st[i]) { l.state = st[i]; dirty = true } })
     if (st.includes(false)) Object.assign(b, { settled: true, won: false, returned: 0 })
     else if (st.every(x => x === 'void')) Object.assign(b, { settled: true, won: null, returned: b.stake || 0 })
-    else if (st.every(x => x === true || x === 'void')) { let p = b.price || 0; st.forEach((x, i) => { if (x === 'void') p = b.legs[i].odds ? p / b.legs[i].odds : Math.max(p * b.legs[i].prob, 1) }); Object.assign(b, { settled: true, won: true, returned: rd((b.stake || 0) * p, 2) }) }
+    else if (st.every(x => x === true || x === 'void')) { let p = b.price || 0; st.forEach((x, i) => { if (x === 'void') p = Math.max(p / (b.legs[i].odds || b.legs[i].est || 1 / b.legs[i].prob), 1) }); Object.assign(b, { settled: true, won: true, returned: rd((b.stake || 0) * p, 2) }) }
     dirty ||= !!b.settled
   }
   if (dirty) put('apuestas', all)
@@ -300,7 +308,7 @@ async function addBet(s: any, x: any) {
   if (stake && !price) fail('Indica la cuota total que te ofrece la casa para registrar el importe.', 422)
   const id = Math.max(0, ...all.map((b: any) => b.id)) + 1
   put('apuestas', [...all, { id, kind: r.legs.length > 1 ? x.kind : 'simple', price, prob: r.prob, stake, created_at: new Date().toISOString(), settled: false, won: null, returned: null,
-    legs: r.legs.map((l: any) => ({ match_id: l.match.id, market: l.market, sel: l.sel, label: l.label, odds: l.odds, prob: l.prob, home: l.match.home.name, away: l.match.away.name, kickoff: l.match.kickoff, comp: l.match.comp.code, espn: s.by.get(l.match.id)?.espn, state: null })) }])
+    legs: r.legs.map((l: any) => ({ match_id: l.match.id, market: l.market, sel: l.sel, label: l.label, odds: l.odds, est: l.est, prob: l.prob, home: l.match.home.name, away: l.match.away.name, kickoff: l.match.kickoff, comp: l.match.comp.code, espn: s.by.get(l.match.id)?.espn, state: null })) }])
   return { id }
 }
 

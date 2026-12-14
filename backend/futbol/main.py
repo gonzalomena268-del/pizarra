@@ -267,6 +267,7 @@ def match(mid: int, u: User = Me, _=Eng):
     if a["prediction"]:
         with session() as s:
             a["absent"] = (builder_data(s, s.get(Match, mid), a["odds"])["data"] or {}).get("absent")
+    a["odds"] = [o for o in a["odds"] if o["market"] in MARKETS]
     return ok(a)
 
 
@@ -368,7 +369,7 @@ def odds(mid: int, u: User = Me, _=Eng):
         if not m:
             raise HTTPException(404, "Ese partido no existe.")
         od = STATE.odds(s, mid, u.id)
-        hist = s.scalars(select(Odd).where(Odd.match_id == mid, or_(Odd.user_id.is_(None), Odd.user_id == u.id)).order_by(Odd.captured_at, Odd.id)).all()
+        hist = s.scalars(select(Odd).where(Odd.match_id == mid, Odd.market.in_(MARKETS), or_(Odd.user_id.is_(None), Odd.user_id == u.id)).order_by(Odd.captured_at, Odd.id)).all()
         c = STATE.core(mid, od) if m.status == "scheduled" else None
         pr = {f"{k[0]}|{k[1]}": round(v[0], 4) for k, v in c["probs"].items()} if c and c["enough"] else None
         mk = {}
@@ -500,7 +501,7 @@ def add_bet(x: BetReq, u: User = Me, _=Eng):
         price = x.price or r["odds"]
         if x.stake and not price:
             raise HTTPException(422, "Indica la cuota total que te ofrece la casa para registrar el importe.")
-        legs = [{"match_id": l["match"]["id"], "market": l["market"], "sel": l["sel"], "label": l["label"], "odds": l["odds"], "prob": l["prob"], "home": l["match"]["home"]["name"], "away": l["match"]["away"]["name"], "kickoff": l["match"]["kickoff"], "comp": l["match"]["comp"]["code"]} for l in r["legs"]]
+        legs = [{"match_id": l["match"]["id"], "market": l["market"], "sel": l["sel"], "label": l["label"], "odds": l["odds"], "est": l["est"], "prob": l["prob"], "home": l["match"]["home"]["name"], "away": l["match"]["away"]["name"], "kickoff": l["match"]["kickoff"], "comp": l["match"]["comp"]["code"]} for l in r["legs"]]
         b = Bet(user_id=u.id, kind=x.kind if len(legs) > 1 else "simple", legs=json.loads(json.dumps(legs, default=_np)), price=price, prob=float(r["prob"]), stake=x.stake, created_at=now())
         s.add(b); s.flush()
         return ok({"id": b.id})
@@ -549,7 +550,7 @@ def notifications(u: User = Me):
         return ok({"items": out})
 
 
-SRC = {"footballdata": "football-data.co.uk: resultados y estadísticas", "fixtures": "football-data.co.uk: cuotas de la jornada", "espn": "ESPN: calendario, clasificaciones y cuotas de DraftKings", "live": "ESPN: resultados en directo", "players": "ESPN: estadísticas de jugadores",
+SRC = {"footballdata": "football-data.co.uk: resultados y estadísticas", "fixtures": "football-data.co.uk: cuotas de la jornada", "espn": "ESPN: calendario, clasificaciones y cuotas de DraftKings", "prices": "ESPN: cuotas de Bet365 y DraftKings, también por jugador", "live": "ESPN: resultados en directo", "players": "ESPN: estadísticas de jugadores",
        "oddsapi": "The Odds API: cuotas", "apifootball": "API-Football: lesiones y cuotas"}
 
 

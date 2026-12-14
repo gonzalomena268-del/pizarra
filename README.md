@@ -52,10 +52,17 @@ La primera carga en un servidor nuevo tarda unos 15 minutos. El servidor empieza
 | Resultados, tiros, córneres, tarjetas y xG (xG solo desde 2026-27) | football-data.co.uk | No |
 | Cuotas 1X2 y 2,5 goles de 6 operadores | football-data.co.uk, dos veces por semana | No |
 | Calendario, directo, escudos, clasificación, posesión, minutos de gol, alineaciones oficiales | ESPN, interfaz pública **no oficial**: puede cambiar sin aviso | No |
+| Cuotas de Bet365 (partido y goleadores) y DraftKings (jugadores, córneres, goles por equipo) | ESPN, interfaz no oficial, cada 3 horas | No |
 | Más operadores y cuotas más frecuentes | The Odds API | Sí, plan gratuito |
 | Lesiones, sanciones y cuotas de más mercados | API-Football | Sí, plan gratuito limitado |
 
 **Crear apuesta** (`/crear`) combina selecciones de un solo partido: faltas cometidas y recibidas, tiros, tiros a puerta, goles, asistencias y tarjetas de cada jugador, más los mercados del partido. Usa las estadísticas individuales de ESPN desde enero de 2026 (`sources/players.py`), reparte el total previsto de cada equipo entre sus jugadores (`engine/players.py`) y simula 40.000 partidos para la probabilidad conjunta (`engine/builder.py` y `frontend/src/sim.ts`). La primera descarga son unos 7.000 partidos. Las probabilidades suponen que el jugador es titular.
+
+**Cuota aproximada.** Ninguna casa publica su precio de «crear apuesta». Pizarra parte de la cuota real de cada selección (`sources/prices.py`), las multiplica y descuenta la relación entre ellas. Si falta alguna, usa el margen habitual y lo marca con «≈». No es la cuota de tu casa. «Compensa desde» es otra cosa: la cuota mínima que haría falta según la probabilidad estimada.
+
+Medido con unas 60.000 selecciones de titulares y sus cuotas de apertura en DraftKings (agosto-diciembre de 2026): apostar a todas habría perdido entre un 22 % y un 54 % según el mercado. Las probabilidades de jugador combinan el modelo con ese precio, porque donde discrepan mucho suele acertar más la casa.
+
+Una cuota de hace más de 24 horas no se usa si hoy otra casa paga claramente menos.
 
 Las claves se añaden en Configuración. Cada dato muestra fuente y fecha; si falta, se indica. Las cuotas con más de 24 horas se marcan como posiblemente desfasadas, y a los 4 días dejan de usarse. Comprueba siempre la cuota en la casa.
 

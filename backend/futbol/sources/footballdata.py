@@ -158,6 +158,8 @@ def upsert_odds(s, match_id, book, market, sel, price, source, captured, user_id
                           Odd.current.is_(True), Odd.user_id == user_id if user_id else Odd.user_id.is_(None))
     old = s.scalars(q).first()
     if old:
+        if source != "manual" and captured < old.captured_at:     # otra fuente ya trae un precio más reciente de esa casa
+            return False
         if abs(old.price - price) < 1e-9:
             old.seen_at = now()
             if captured > old.captured_at and source != "manual":

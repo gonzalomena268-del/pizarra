@@ -248,13 +248,27 @@ def risks(mk, sl, c, p, conf, hp, ap, lineups, injuries, age=None):
     return out[:5]
 
 
+TEAM_MARGIN = 1.06      # margen habitual por selección en los mercados de partido
+
+
+def best_price(xs, es_only=True):
+    """Cuota que se usa para una selección: la mejor vigente de las casas elegidas.
+
+    Una cuota de hace más de 24 horas solo vale si ninguna casa paga hoy claramente menos: si no, sería un precio que ya no existe.
+    """
+    ok = [o for o in xs if o["es"] or not es_only]; fresh = [o for o in ok if o["manual"] or not o["stale"]]
+    top = lambda q: max(q, key=lambda o: o["price"], default=None)
+    if fresh or not ok:
+        return top(fresh)
+    old, now_ = top(ok), top([o for o in xs if not o["stale"]])
+    return now_ if now_ and now_["price"] < 0.97 * old["price"] else old
+
+
 def market_rows(c, odds, es_only=True, with_all=True):
     """Todas las selecciones con probabilidad, cuota justa, mejor cuota, valor esperado y confianza."""
-    best, imp = {}, {}
+    by, imp = {}, {}
     for o in odds:
-        k = (o["market"], o["sel"])
-        if (o["es"] or not es_only) and (k not in best or o["price"] > best[k]["price"]):
-            best[k] = o
+        by.setdefault((o["market"], o["sel"]), []).append(o)
     for mk in {o["market"] for o in odds if o["market"] in MARKETS}:
         q = STATE.consensus(odds, mk)
         if q is not None:
@@ -262,9 +276,10 @@ def market_rows(c, odds, es_only=True, with_all=True):
     out = []
     for (mk, sl), (p, pm) in c["probs"].items():
         p = min(max(p, 0.001), 0.999)
-        o = best.get((mk, sl)); conf = STATE.confidence(c, mk)
+        xs = by.get((mk, sl), []); o = best_price(xs, es_only); e = o or best_price(xs, False); conf = STATE.confidence(c, mk)
         q = imp.get((mk, sl))
         out.append({"market": mk, "sel": sl, "prob": round(p, 4), "prob_model": round(pm, 4), "range": STATE.range(p, STATE.sd_for(c, mk)), "fair": round(1 / p, 2),
+                    "est": e["price"] if e else round(max(1 / (p * TEAM_MARGIN), 1.01), 2), "est_book": e["book"] if e else None,
                     "odds": o["price"] if o else None, "book": o["book"] if o else None, "odds_at": o["at"] if o else None, "odds_stale": o["stale"] if o else None, "odds_age_h": o["age_h"] if o else None, "odds_manual": o["manual"] if o else None,
                     "implied": round(1 / o["price"], 4) if o else None, "implied_fair": round(q, 4) if q else None,
                     "edge": round(p - 1 / o["price"], 4) if o else None, "edge_fair": round(p - q, 4) if q else None, "ev_raw": STATE.ev(p, o["price"])[0] if o else None, "ev": STATE.ev(p, o["price"])[1] if o else None, "confidence": conf})

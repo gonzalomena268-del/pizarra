@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { api, cap, dayRange, dayShort, num, pct, qs, stamp, time, useApi } from '../lib'
-import { Btn, Chip, Comp, Crest, Empty, Head, Icon, Input, Load, Note, Panel, Seg } from '../ui'
+import { Btn, Chip, Comp, Crest, Empty, Head, Icon, Input, Load, Note, Panel, price, Seg } from '../ui'
 import { useSlip } from '../slip'
 import { eleven, MODES, p90, playerRows, propose, samplePlayers, simulate } from '../sim'
 
@@ -43,10 +43,17 @@ function Work({ d }: any) {
   const rows = useMemo(() => playerRows(b, m), [b, m])
   return <div className="space-y-6">
     {off.home && off.away ? <Note>Alineaciones oficiales confirmadas: solo aparecen los titulares.</Note> : <Note>Las alineaciones aún no son oficiales. Las propuestas usan a los jugadores que más han sido titulares, y cada probabilidad supone que el jugador sale de inicio. Vuelve una hora antes del partido para confirmarlo.</Note>}
+    <Prices rows={rows} />
     <Ideas d={d} rows={rows} off={off} />
     <Own d={d} rows={rows} off={off} />
-    <p className="text-[13px] text-mute">Estadísticas por jugador de ESPN, hasta el {stamp(Math.min(b.squad.home, b.squad.away))}. Tu casa puede contar faltas y tiros con otro proveedor. Pizarra no conoce las cuotas de «crear apuesta» de las casas: escribe la tuya en el boleto y te dirá si paga más o menos de lo que estima.</p>
+    <p className="text-[13px] text-mute">Estadísticas por jugador de ESPN, hasta el {stamp(Math.min(b.squad.home, b.squad.away))}. Tu casa puede contar faltas y tiros con otro proveedor. Ninguna casa publica su cuota de «crear apuesta»: la aproximada junta las de cada selección por separado. Escribe la tuya en el boleto y te dirá si compensa.</p>
   </div>
+}
+
+/** De dónde sale el precio y cuánto se queda la casa en los mercados de jugador. */
+function Prices({ rows }: any) {
+  const bs = [...new Set(rows.map((x: any) => x.est_book).filter(Boolean))] as string[]
+  return <Note kind="warn">{bs.length ? <>Cuotas de jugadores de {bs.join(' y ')}.</> : <>Ninguna casa ha publicado todavía las cuotas de los jugadores. Las que llevan «≈» son aproximadas, con el margen habitual.</>} En estos mercados las casas pagan mucho menos de lo que correspondería: de media, entre un 20 y un 50 % menos. En el resultado del partido, alrededor del 5 %.</Note>
 }
 
 // ------------------------------------------------------------------ propuestas
@@ -69,10 +76,10 @@ function Idea({ name, list, m }: any) {
   const [i, setI] = useState(0), [r, set] = useState<any>(null), slip = useSlip(), xs = list?.[i % (list.length || 1)]
   useEffect(() => { setI(0) }, [list])
   useEffect(() => { if (!xs) return; let on = true; set(null); api('/combos/evaluate', 'POST', { legs: xs.map((x: any) => ({ match_id: m.id, market: x.market, sel: x.sel })) }).then(v => on && set(v)).catch(() => on && set(null)); return () => { on = false } }, [xs])
-  return <Panel className="flex flex-col"><div className="flex items-baseline justify-between gap-3"><h3 className="text-lg">{name}</h3>{xs && <span className="num text-right"><b className="wide text-2xl font-semibold">{r ? pct(r.prob) : '…'}</b></span>}</div>
+  return <Panel className="flex flex-col"><div className="flex items-baseline justify-between gap-3"><h3 className="text-lg">{name}</h3>{xs && <span className="num text-right leading-tight"><b className="wide text-2xl font-semibold">{r ? '≈ ' + num(r.est) : '…'}</b><span className="block text-[12px] text-mute">cuota aproximada</span></span>}</div>
     {!list ? <p className="text-mute py-8 text-center pulse">Buscando…</p> : !xs ? <p className="text-mute py-4">Con lo que has marcado no sale ninguna de este tipo. Activa más opciones arriba.</p> : <>
-      <p className="text-sm text-mute num">{r ? <>Cuota justa {num(r.fair)}. Falla {pct(1 - r.prob)} de las veces.</> : 'Calculando…'}</p>
-      <ul className="divide-y divide-line my-2">{xs.map((x: any) => <li key={x.market + x.sel} className="py-2 flex justify-between gap-3"><span>{x.label}</span><span className="num text-soft">{pct(x.prob)}</span></li>)}</ul>
+      <p className="text-sm text-mute num">{r ? <>Aciertas el <b className="text-ink font-semibold">{pct(r.prob, r.prob < .1 ? 1 : 0)}</b> de las veces. Solo compensaría si te pagaran {num(r.fair)} o más.</> : 'Calculando…'}</p>
+      <ul className="divide-y divide-line my-2">{xs.map((x: any) => <li key={x.market + x.sel} className="py-2 flex justify-between gap-3"><span>{x.label}</span><span className="num text-right shrink-0">{price(x)}<span className="block text-[13px] text-mute">{pct(x.prob)}</span></span></li>)}</ul>
       <div className="flex gap-2 mt-auto pt-1"><Btn kind="main" className="flex-1" onClick={() => { slip.set(xs.map((x: any) => leg(x, m))); slip.setOpen(true) }}>Usar esta</Btn>{list.length > 1 && <Btn onClick={() => setI(i + 1)}>Otra</Btn>}</div></>}
   </Panel>
 }
@@ -88,8 +95,8 @@ function Own({ d, rows, off }: any) {
   const ps = tab === 'team' ? [] : b.players.filter((p: any) => p.side === tab && (!off[tab] || off[tab].has(p.id))).map((p: any) => ({ p, xs: rows.filter((x: any) => x.player === p.id && x.cat === st) })).sort((a: any, z: any) => off[tab] ? z.xs[0].prob - a.xs[0].prob : +(z.p.starts / z.p.of >= .5) - +(a.p.starts / a.p.of >= .5) || z.xs[0].prob - a.xs[0].prob)
   const none = off[tab] ? d.lineups[tab].players.filter((p: any) => p.starter && !b.players.some((q: any) => q.id === +p.id)).map((p: any) => p.name) : []
   const gone = b.absent.filter((x: any) => x.side === tab), one = ['GO', 'AS', 'GA', 'TA'].includes(st)
-  const Opt = ({ x, t }: any) => <button type="button" aria-pressed={has(x)} aria-label={`${x.label}, ${pct(x.prob)}`} onClick={() => tap(x)} className={`num rounded-lg min-h-11 min-w-[3.4rem] px-2 leading-tight text-center ${has(x) ? 'bg-pitch text-black' : 'bg-raise hover:bg-line'}`}>{t && <span className={`block text-[12px] ${has(x) ? '' : 'text-mute'}`}>{t}</span>}<span className="font-semibold">{pct(x.prob)}</span></button>
-  return <section><h2 className="text-xl">Hazla a tu gusto</h2><p className="text-mute text-sm mt-1 mb-3">Toca una probabilidad para añadirla al boleto. El boleto calcula la de acertarlas todas juntas.</p>
+  const Opt = ({ x, t }: any) => <button type="button" aria-pressed={has(x)} aria-label={`${x.label}, ${pct(x.prob)}, cuota ${price(x)}`} onClick={() => tap(x)} className={`num rounded-lg min-h-11 min-w-[3.4rem] px-2 leading-tight text-center ${has(x) ? 'bg-pitch text-black' : 'bg-raise hover:bg-line'}`}>{t && <span className={`block text-[12px] ${has(x) ? '' : 'text-mute'}`}>{t}</span>}<span className="block font-semibold">{pct(x.prob)}</span><span className={`block text-[12px] ${has(x) ? '' : 'text-mute'}`}>{price(x)}</span></button>
+  return <section><h2 className="text-xl">Hazla a tu gusto</h2><p className="text-mute text-sm mt-1 mb-3">Cada botón muestra la probabilidad y, debajo, la cuota. Tócalo para añadirlo al boleto, que calcula las dos para todas juntas.</p>
     <div className="mb-3"><Seg label="Equipo" value={tab} onChange={setTab} items={[['home', m.home.name], ['away', m.away.name], ['team', 'Partido']]} /></div>
     {tab === 'team' ? <Panel className="!p-2"><ul>{d.rows.map((x: any) => <li key={x.market + x.sel} className="flex items-center justify-between gap-3 px-2 py-1.5 border-t border-line first:border-0"><span>{x.label}</span><Opt x={x} /></li>)}</ul></Panel> : <>
       <div className="scroll-x no-bar flex gap-2 pb-3">{STATS.map(([k, n]) => <Chip key={k} on={st === k} onClick={() => setSt(k)}>{n}</Chip>)}</div>

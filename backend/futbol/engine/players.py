@@ -188,6 +188,37 @@ def prob(mu, mk, line, c):
     return 1 / (1 + np.exp(-(a + b * lg(np.clip(raw_prob(mu, mk, line, c["phi"]), 1e-5, 1 - 1e-5)))))
 
 
+# Precio de la casa y probabilidad. Ajustado con las cuotas de apertura de DraftKings y el resultado real de 60.000 selecciones
+# de titulares (agosto-diciembre de 2026). MIX: logit(p) = a + b·logit(modelo) + c·logit(1/cuota). En partidos no usados en
+# el ajuste baja el error medio (0,4474 -> 0,4451) y, sobre todo, corrige el exceso de optimismo justo donde modelo y casa discrepan, que es
+# donde se fijaría el buscador de propuestas. MARGIN: logit(1/cuota) = a + b·logit(p), el precio habitual cuando nadie ha publicado cuota.
+MIX = {"AS0.5": (0.221, 0.581, 0.702), "FC0.5": (-0.268, 0.838, 0.267), "FR0.5": (-0.162, 0.852, 0.199), "TI0.5": (-0.305, 0.612, 0.352), "TI2.5": (-0.121, 0.802, 0.23),
+       "FC1.5": (-0.187, 0.742, 0.503), "FR1.5": (-0.204, 0.685, 0.567), "GO0.5": (-0.093, 0.426, 0.665), "TA0.5": (0.432, 0.585, 0.816),
+       "TI1.5": (-0.161, 0.709, 0.284), "TP0.5": (-0.266, 0.536, 0.516), "TP1.5": (0.087, 0.814, 0.371)}
+MARGIN = {"AS0.5": (-0.107, 0.749), "FC0.5": (0.836, 0.873), "FC1.5": (0.296, 0.517), "FR0.5": (0.805, 0.836), "FR1.5": (0.381, 0.687), "GO0.5": (-0.038, 0.79), "TA0.5": (-0.535, 0.481),
+          "TI0.5": (0.785, 1.075), "TI1.5": (0.844, 1.012), "TI2.5": (0.715, 0.906), "TP0.5": (0.519, 0.853), "TP1.5": (0.091, 0.7)}
+MARGIN.update({"GA0.5": MARGIN["GO0.5"], "FC2.5": MARGIN["TI2.5"], "FR2.5": MARGIN["TI2.5"]})
+
+
+def _sg(v):
+    return float(1 / (1 + np.exp(-v)))
+
+
+def mix(p, price, code):
+    """Probabilidad que combina el modelo con el precio publicado para ese jugador."""
+    if not price or code not in MIX:
+        return float(p)
+    a, b, c = MIX[code]; q = np.clip([p, 1 / price], 0.001, 0.999)
+    # tope: en las pruebas, ningún grupo con supuesto valor (cuota x probabilidad > 1) lo tuvo de verdad
+    return float(np.clip(min(_sg(a + b * lg(q[0]) + c * lg(q[1])), q[1]), 1e-4, 1 - 1e-4))
+
+
+def typical(p, code):
+    """Cuota que suelen pagar las casas por una selección de jugador con esa probabilidad: siempre por debajo de la justa."""
+    a, b = MARGIN[code]; p = float(np.clip(p, 0.001, 0.999))
+    return round(max(1 / max(_sg(a + b * lg(p)), min(p * 1.1, 0.995)), 1.01), 2)
+
+
 def evaluate(b, log=print):
     """Ajusta con el primer 60 % del periodo y mide en el 40 % final."""
     cut = float(b.ts.quantile(0.6)); tr, te = b[b.ts < cut], b[b.ts >= cut]
