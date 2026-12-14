@@ -19,7 +19,7 @@ export const toLegs = (items: any[]) => items.map(l => ({ match_id: l.match.id, 
 export function SlipBar() {
   const { legs, setOpen, open } = useSlip()
   if (!legs.length || open) return null
-  return <button onClick={() => setOpen(true)} className="fixed z-30 right-4 bottom-[calc(4.75rem+env(safe-area-inset-bottom))] md:bottom-6 bg-pitch text-black font-semibold rounded-full pl-4 pr-5 min-h-12 flex items-center gap-2 shadow-xl hover:bg-grass"><Icon n="link" />Mi boleto <span className="num">({legs.length})</span></button>
+  return <button onClick={() => setOpen(true)} className="fixed z-30 right-4 bottom-[calc(4.75rem+env(safe-area-inset-bottom))] md:bottom-6 bg-pitch text-white font-semibold rounded-full pl-4 pr-5 min-h-12 flex items-center gap-2 shadow-xl hover:bg-grass"><Icon n="link" />Mi boleto <span className="num">({legs.length})</span></button>
 }
 
 export function SlipPanel() {
@@ -40,7 +40,7 @@ export function SlipPanel() {
     setErr('')
     try { await api('/bets', 'POST', { legs: legs.map(({ match_id, market, sel }: any) => ({ match_id, market, sel })), stake: n(stake), price: n(price) || null, kind: legs.length > 1 ? 'combinada' : 'simple' }); clear(); setStake(''); setPrice(''); setMsg('Guardado en tu historial.') } catch (e: any) { setErr(e.message) }
   }
-  return <div className="fixed inset-0 z-50 bg-black/70 flex items-end md:items-stretch justify-end" onClick={() => setOpen(false)}>
+  return <div className="fixed inset-0 z-50 bg-ink/45 flex items-end md:items-stretch justify-end" onClick={() => setOpen(false)}>
     <div role="dialog" aria-modal="true" aria-label="Mi boleto" className="drawer bg-panel w-full md:w-[27rem] max-h-[90dvh] md:max-h-none rounded-t-2xl md:rounded-none overflow-y-auto p-4 pb-[calc(1.25rem+env(safe-area-inset-bottom))] md:pt-6" onClick={e => e.stopPropagation()}>
       <div className="flex items-center justify-between mb-3"><h2>Mi boleto</h2><Btn kind="ghost" className="!px-2" aria-label="Cerrar" autoFocus onClick={() => setOpen(false)}><Icon n="x" /></Btn></div>
       {msg && <Note className="mb-3">{msg}</Note>}
@@ -61,7 +61,7 @@ export function SlipPanel() {
   </div>
 }
 
-export const Totals = ({ r }: any) => <dl className="grid grid-cols-2 sm:grid-cols-4 gap-3 bg-black rounded-lg p-3 num">
+export const Totals = ({ r }: any) => <dl className="grid grid-cols-2 sm:grid-cols-4 gap-3 bg-well rounded-lg p-3 num">
   <div><dt className="text-[13px] text-mute">Acertarla</dt><dd className="text-xl font-semibold wide">{pct(r.prob, 1)}</dd><dd className="text-[12px] text-mute">entre {pct(r.range[0])} y {pct(r.range[1])}</dd></div>
   <div><dt className="text-[13px] text-mute">{r.odds ? 'Cuota total' : 'Cuota aproximada'}</dt><dd className="text-xl font-semibold wide">{r.odds ? num(r.odds) : '≈ ' + num(r.est)}</dd><dd className="text-[12px] text-mute">compensa desde {num(r.fair)}</dd></div>
   <div><dt className="text-[13px] text-mute">Valor esperado</dt><dd className="text-xl wide"><Ev v={r.ev ?? r.ev_est} className="!font-semibold" /></dd><dd className="text-[12px] text-mute">{r.ev_raw != null ? sgn(r.ev_raw) + ' sin corregir' : 'con la cuota aproximada'}</dd></div>

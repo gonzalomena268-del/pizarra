@@ -2,30 +2,32 @@
 @import "@fontsource-variable/archivo/wdth.css";
 
 @theme {
-  --color-bg: #000000;
-  --color-panel: #161818;
-  --color-raise: #222525;
-  --color-line: #313636;
-  --color-ink: #eef1ef;
-  --color-soft: #b9c1bd;
-  --color-mute: #8f9995;
-  --color-pitch: #2f9e62;
-  --color-grass: #6fcf97;
-  --color-turf: #12301f;
-  --color-draw: #66706c;
-  --color-chalk: #d5dbd8;
-  --color-warn: #e0b04c;
-  --color-miss: #ee8375;
+  --color-bg: #eef3f0;      /* fondo de la página */
+  --color-panel: #ffffff;   /* fichas */
+  --color-well: #f3f7f5;    /* cifras y campos dentro de una ficha */
+  --color-raise: #e6ece9;   /* botones y notas */
+  --color-line: #d3dcd7;
+  --color-ink: #14201a;
+  --color-soft: #3b4842;
+  --color-mute: #55625c;
+  --color-pitch: #1a7d49;   /* verde de marca: botones, local */
+  --color-grass: #136b3c;   /* verde para texto */
+  --color-turf: #d9f0e2;    /* verde suave: lo que está activo */
+  --color-draw: #8a9690;    /* empate */
+  --color-away: #2f5fc4;    /* visitante */
+  --color-warn: #8a5200;
+  --color-miss: #b3321f;
   --font-sans: "Archivo Variable", system-ui, sans-serif;
 }
 
-html { background: #000; color: var(--color-ink); -webkit-text-size-adjust: 100%; scrollbar-color: #3a4040 transparent; }
+html { background: var(--color-bg); color: var(--color-ink); -webkit-text-size-adjust: 100%; scrollbar-color: #b5c1bb transparent; }
 body { font-family: var(--font-sans); font-size: 15px; line-height: 1.5; min-height: 100dvh; -webkit-tap-highlight-color: transparent; overscroll-behavior-y: none; }
 h1, h2, h3, .wide { font-stretch: 112%; text-wrap: balance; }
 h1 { font-size: 1.75rem; line-height: 1.12; font-weight: 680; letter-spacing: -0.015em; }
 h2 { font-size: 1.125rem; line-height: 1.25; font-weight: 650; }
 h3 { font-size: 0.975rem; line-height: 1.3; font-weight: 620; }
 .num, table { font-variant-numeric: tabular-nums; }
+section.bg-panel, article.bg-panel { box-shadow: 0 0 0 1px var(--color-line); }
 .narrow { font-stretch: 84%; }
 button, a, select, summary { touch-action: manipulation; }
 button, summary, select { cursor: pointer; }

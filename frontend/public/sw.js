@@ -1,5 +1,5 @@
 // Guarda solo la interfaz. Los datos nunca se sirven de la caché: podrían estar desactualizados.
-const C = 'pizarra-v2', ROOT = new URL('./', self.location).pathname
+const C = 'pizarra-v3', ROOT = new URL('./', self.location).pathname
 self.addEventListener('install', e => { e.waitUntil(caches.open(C).then(c => c.add(ROOT))); self.skipWaiting() })
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(x => x !== C).map(x => caches.delete(x)))).then(() => self.clients.claim())))
 self.addEventListener('fetch', e => {

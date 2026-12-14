@@ -14,17 +14,17 @@ export const Icon = ({ n, s = 20, className = '' }: any) => <svg width={s} heigh
 
 export const Panel = ({ children, className = '', ...p }: any) => <section className={'bg-panel rounded-xl p-4 md:p-5 ' + className} {...p}>{children}</section>
 export const Btn = ({ kind = 'plain', className = '', ...p }: any) => {
-  const k: any = { main: 'bg-pitch text-black font-semibold hover:bg-grass', plain: 'bg-raise text-ink hover:bg-line', ghost: 'text-soft hover:text-ink hover:bg-raise', bad: 'bg-raise text-miss hover:bg-line' }
+  const k: any = { main: 'bg-pitch text-white font-semibold hover:bg-grass', plain: 'bg-raise text-ink hover:bg-line', ghost: 'text-soft hover:text-ink hover:bg-raise', bad: 'bg-raise text-miss hover:bg-line' }
   return <button type="button" {...p} className={`inline-flex items-center justify-center gap-2 rounded-lg px-4 min-h-11 text-[15px] transition-colors disabled:opacity-45 ${k[kind]} ${className}`} />
 }
-export const Seg = ({ value, onChange, items, label }: any) => <div role="tablist" aria-label={label} className="scroll-x no-bar flex gap-1 bg-panel rounded-lg p-1 w-fit max-w-full">
-  {items.map(([k, t]: any) => <button key={k} role="tab" ref={value === k ? (e => { const b = e?.parentElement; if (b && b.scrollWidth > b.clientWidth) b.scrollLeft = e.offsetLeft - b.offsetLeft - 24 }) : undefined} aria-selected={value === k} onClick={() => onChange(k)} className={`px-3.5 min-h-9 rounded-md whitespace-nowrap text-sm ${value === k ? 'bg-chalk text-black font-semibold' : 'text-soft hover:text-ink'}`}>{t}</button>)}
+export const Seg = ({ value, onChange, items, label }: any) => <div role="tablist" aria-label={label} className="scroll-x no-bar flex gap-1 bg-panel rounded-lg p-1 w-fit max-w-full border border-line">
+  {items.map(([k, t]: any) => <button key={k} role="tab" ref={value === k ? (e => { const b = e?.parentElement; if (b && b.scrollWidth > b.clientWidth) b.scrollLeft = e.offsetLeft - b.offsetLeft - 24 }) : undefined} aria-selected={value === k} onClick={() => onChange(k)} className={`px-3.5 min-h-9 rounded-md whitespace-nowrap text-sm ${value === k ? 'bg-pitch text-white font-semibold' : 'text-soft hover:text-ink'}`}>{t}</button>)}
 </div>
 export const Chip = ({ on, children, ...p }: any) => <button type="button" aria-pressed={!!on} {...p} className={`rounded-full px-3 min-h-9 text-sm whitespace-nowrap border transition-colors ${on ? 'bg-turf border-pitch text-grass font-medium' : 'border-line text-soft hover:text-ink'}`}>{children}</button>
 export const Field = ({ label, hint, children }: any) => <label className="block"><span className="block text-sm text-soft mb-1.5">{label}</span>{children}{hint && <span className="block text-[13px] text-mute mt-1">{hint}</span>}</label>
-export const Input = ({ className = '', ...p }: any) => <input {...p} className={'w-full min-h-11 rounded-lg bg-black border border-line px-3 text-ink placeholder:text-mute ' + className} />
-export const Select = ({ className = '', children, ...p }: any) => <select {...p} className={'min-h-11 rounded-lg bg-black border border-line px-3 text-ink ' + className}>{children}</select>
-export const Toggle = ({ on, onChange, children }: any) => <button type="button" role="switch" aria-checked={on} onClick={() => onChange(!on)} className="flex items-center justify-between gap-4 w-full min-h-11 text-left"><span>{children}</span><span className={`w-11 h-6 rounded-full p-0.5 shrink-0 transition-colors ${on ? 'bg-pitch' : 'bg-line'}`}><span className={`block w-5 h-5 rounded-full bg-ink transition-transform ${on ? 'translate-x-5' : ''}`} /></span></button>
+export const Input = ({ className = '', ...p }: any) => <input {...p} className={'w-full min-h-11 rounded-lg bg-panel border border-line px-3 text-ink placeholder:text-mute ' + className} />
+export const Select = ({ className = '', children, ...p }: any) => <select {...p} className={'min-h-11 rounded-lg bg-panel border border-line px-3 text-ink ' + className}>{children}</select>
+export const Toggle = ({ on, onChange, children }: any) => <button type="button" role="switch" aria-checked={on} onClick={() => onChange(!on)} className="flex items-center justify-between gap-4 w-full min-h-11 text-left"><span>{children}</span><span className={`w-11 h-6 rounded-full p-0.5 shrink-0 transition-colors ${on ? 'bg-pitch' : 'bg-draw'}`}><span className={`block w-5 h-5 rounded-full bg-white transition-transform ${on ? 'translate-x-5' : ''}`} /></span></button>
 
 export const Crest = ({ t, s = 24 }: any) => {
   const [bad, set] = useState(false)
@@ -43,17 +43,17 @@ export const Conf = ({ c }: any) => {
 }
 export const Ev = ({ v, className = '' }: any) => v == null ? <span className="text-mute">Sin cuota</span> : <span className={`num font-medium ${v > 0 ? 'text-grass' : v > -0.03 ? 'text-soft' : 'text-miss'} ${className}`}>{sgn(v)}</span>
 
-/** Barra 1X2: verde local, gris empate, blanco visitante. Siempre con sus cifras. */
+/** Barra 1X2: verde local, gris empate, azul visitante. Siempre con sus cifras. */
 export const Bar3 = ({ p, h = 8, labels = true }: any) => <div>
   <div className="flex gap-0.5" style={{ height: h }} role="img" aria-label={`Local ${pct(p[0])}, empate ${pct(p[1])}, visitante ${pct(p[2])}`}>
-    {['bg-pitch', 'bg-draw', 'bg-chalk'].map((c, i) => <span key={i} className={`${c} ${i === 0 ? 'rounded-l' : i === 2 ? 'rounded-r' : ''}`} style={{ width: p[i] * 100 + '%' }} />)}
+    {['bg-pitch', 'bg-draw', 'bg-away'].map((c, i) => <span key={i} className={`${c} ${i === 0 ? 'rounded-l' : i === 2 ? 'rounded-r' : ''}`} style={{ width: p[i] * 100 + '%' }} />)}
   </div>
   {labels && <div className="flex justify-between num text-[13px] text-soft mt-1"><span>{pct(p[0])}</span><span>{pct(p[1])}</span><span>{pct(p[2])}</span></div>}
 </div>
 
 export const Loading = ({ text = 'Cargando' }: any) => <div className="py-16 text-center text-mute" role="status"><span className="pulse">{text}…</span></div>
 export const Empty = ({ title, children }: any) => <div className="py-10 px-4 text-center max-w-md mx-auto"><h3 className="mb-1">{title}</h3><div className="text-mute">{children}</div></div>
-export const Note = ({ kind = 'info', children, className = '' }: any) => <div className={`flex gap-2.5 text-sm rounded-lg p-3 ${kind === 'warn' ? 'bg-[#2c2410] text-[#f0d596]' : 'bg-raise text-soft'} ${className}`}><Icon n={kind === 'warn' ? 'warn' : 'info'} s={18} className="mt-px" /><div className="min-w-0">{children}</div></div>
+export const Note = ({ kind = 'info', children, className = '' }: any) => <div className={`flex gap-2.5 text-sm rounded-lg p-3 ${kind === 'warn' ? 'bg-[#fff0cc] text-[#5a3c00]' : 'bg-raise text-soft'} ${className}`}><Icon n={kind === 'warn' ? 'warn' : 'info'} s={18} className="mt-px" /><div className="min-w-0">{children}</div></div>
 export function Load({ q, children, text }: any) {
   if (q.data) return <>{q.error && <Note kind="warn" className="mb-4">{q.error.message} Se muestra lo último cargado.</Note>}{children(q.data)}</>
   if (q.error) return <Empty title="No se ha podido cargar"><p className="mb-4">{q.error.message}</p><Btn onClick={q.reload}>Reintentar</Btn></Empty>
@@ -76,7 +76,7 @@ const dayShort2 = (s: string) => new Date(s).toLocaleDateString('es-ES', { weekd
 
 export function MatchRow({ m, check, onCheck, showDay }: any) {
   return <div className="flex items-stretch">
-    {onCheck && <label className="flex items-center pl-3 pr-1 cursor-pointer"><input type="checkbox" checked={check} disabled={!m.p} onChange={onCheck} aria-label={`Seleccionar ${m.home.name} - ${m.away.name}`} className="w-5 h-5 accent-[#2f9e62]" /></label>}
+    {onCheck && <label className="flex items-center pl-3 pr-1 cursor-pointer"><input type="checkbox" checked={check} disabled={!m.p} onChange={onCheck} aria-label={`Seleccionar ${m.home.name} - ${m.away.name}`} className="w-5 h-5 accent-pitch" /></label>}
     <Link to={'/partido/' + m.id} className="flex-1 min-w-0 grid grid-cols-[3.6rem_1fr_auto] md:grid-cols-[4.5rem_1fr_13rem] items-center gap-3 px-3 py-2.5 hover:bg-raise rounded-lg">
       <When m={m} day={showDay} />
       <div className="min-w-0 space-y-0.5">
