@@ -10,7 +10,7 @@ const read = () => { try { return JSON.parse(localStorage.getItem(K) || '[]').fi
 export function SlipProvider({ children }: any) {
   const [legs, setLegs] = useState<any[]>(read); const [open, setOpen] = useState(false)
   useEffect(() => { try { localStorage.setItem(K, JSON.stringify(legs)) } catch { /* sin almacenamiento */ } }, [legs])
-  const toggle = (l: any) => setLegs(v => v.some(x => x.match_id === l.match_id && x.market === l.market && x.sel === l.sel) ? v.filter(x => !(x.match_id === l.match_id && x.market === l.market)) : [...v.filter(x => !(x.match_id === l.match_id && x.market === l.market)), l].slice(-12))
+  const toggle = (l: any) => setLegs(v => v.some(x => x.match_id === l.match_id && x.market === l.market && x.sel === l.sel) ? v.filter(x => !(x.match_id === l.match_id && x.market === l.market)) : [...v.filter(x => !(x.match_id === l.match_id && x.market === l.market)), l].slice(-20))
   return <Ctx.Provider value={{ legs, toggle, set: setLegs, open, setOpen, clear: () => setLegs([]) }}>{children}</Ctx.Provider>
 }
 
@@ -67,4 +67,4 @@ export const Totals = ({ r }: any) => <dl className="grid grid-cols-2 sm:grid-co
   <div><dt className="text-[13px] text-mute">Valor esperado</dt><dd className="text-xl wide"><Ev v={r.ev ?? r.ev_est} className="!font-semibold" /></dd><dd className="text-[12px] text-mute">{r.ev_raw != null ? sgn(r.ev_raw) + ' sin corregir' : 'con la cuota aproximada'}</dd></div>
   <div><dt className="text-[13px] text-mute">Riesgo</dt><dd className={`text-xl font-semibold wide ${r.risk === 'Moderado' ? '' : 'text-warn'}`}>{r.risk}</dd><dd className="text-[12px] text-mute">falla {pct(1 - r.prob)} de las veces</dd></div>
 </dl>
-export const Correl = ({ r }: any) => <>{r.odds_note && <Note>{r.odds_note} La aproximada se calcula {r.est_real ? <>con las cuotas publicadas de cada selección ({r.est_books.join(' y ')})</> : <>con el margen habitual de las casas, porque falta alguna cuota</>}. La de tu casa puede ser distinta: escríbela abajo.</Note>}{r.correlations.map((c: any) => <Note key={c.match + c.legs.join()}><b className="font-semibold">{c.legs.join(' + ')}</b> ({c.match}). {c.text}</Note>)}{r.notes.map((t: string) => <Note key={t}>{t}</Note>)}</>
+export const Correl = ({ r }: any) => <>{r.odds_note && <Note>{r.odds_note} La aproximada se calcula {r.est_real ? <>con las cuotas publicadas de cada selección ({r.est_books.join(' y ')})</> : <>con el margen habitual de las casas, porque falta alguna cuota</>}. La de tu casa puede ser distinta: escríbela abajo.</Note>}{r.correlations.map((c: any) => <Note key={c.match + c.legs.join()}><b className="font-semibold">{c.legs.length > 4 ? `Las ${c.legs.length} selecciones` : c.legs.join(' + ')}</b> ({c.match}). {c.text}</Note>)}{r.notes.map((t: string) => <Note key={t}>{t}</Note>)}</>

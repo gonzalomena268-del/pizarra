@@ -132,7 +132,7 @@ function rowsOf(s: any, m: any, d: any, esOnly: boolean) {
     const l = by.get(market + '|' + sel) || [], o = bestPrice(l, esOnly), e = o || bestPrice(l, false), p = Math.min(Math.max(prob, .001), .999), raw = o ? p * o.price - 1 : null
     const risks = ks.map((i: number) => d.txt[i])
     if (o && o.age_h > 24) risks.unshift(`Cuota publicada hace ${es(o.age_h, 0)} horas: compruébala antes de decidir, puede haber cambiado.`)
-    return { market, sel, prob, prob_model: pm, range: [lo, hi], fair: rd(1 / p, 2), est: e?.price ?? rd(Math.max(1 / (p * TEAM_MARGIN), 1.01), 2), est_book: e?.book ?? null, odds: o?.price ?? null, book: o?.book ?? null, odds_at: o?.at ?? null, odds_stale: o?.stale ?? null, odds_age_h: o?.age_h ?? null, odds_manual: o?.manual ?? null,
+    return { market, sel, prob, prob_model: pm, range: [lo, hi], fair: rd(1 / p, 2), est: e?.price ?? rd(Math.max(1 / (p * TEAM_MARGIN), 1.01), 2), est_book: e?.book ?? null, est_at: e?.at ?? null, ev_est: e ? rd(Math.min(p * e.price - 1, adj.a + adj.b * (p * e.price - 1))) : null, odds: o?.price ?? null, book: o?.book ?? null, odds_at: o?.at ?? null, odds_stale: o?.stale ?? null, odds_age_h: o?.age_h ?? null, odds_manual: o?.manual ?? null,
       implied: o ? rd(1 / o.price) : null, implied_fair: q, edge: o ? rd(p - 1 / o.price) : null, edge_fair: q ? rd(p - q) : null, ev_raw: raw == null ? null : rd(raw), ev: raw == null ? null : rd(Math.min(raw, adj.a + adj.b * raw)),
       confidence: d.conf[market], label, market_name: s.names[market].name, reasons: rs.map((i: number) => d.txt[i]), risks: risks.slice(0, 5), match: m }
   })
@@ -153,14 +153,31 @@ function category(x: any) {
   if (ev != null && ev >= .01 && !low) c.push('valor')
   return c
 }
+const BANDS: any = { conservadora: [.62, .95], equilibrada: [.42, .68], riesgo: [.08, .42] }
+const worth = (x: any) => x.ev_est ?? -.12      // sin ninguna cuota publicada, el valor con el margen habitual
+const near = (rows: any[], band: number[], pf: any) => rows.filter(x => worth(x) > -.15 && x.prob >= band[0] && x.prob <= band[1] && allowed(x, pf) && x.est >= pf.min_odds && x.est <= pf.max_odds).sort((a, b) => worth(b) - worth(a))
+/** Otras selecciones del mismo partido con un riesgo parecido, tres por tipo como mucho. */
+function extras(s: any, rows: any[], main: any, band: number[], pf: any, n = 8) {
+  const G = s.meta.catalog.groups, grp = (m: string) => Object.keys(G).find(g => G[g].includes(m))!, by: any = { [grp(main.market)]: 1 }, out: any[] = []
+  for (const x of near(rows, band, pf)) {
+    const g = grp(x.market); if (x === main || (by[g] || 0) >= 3) continue
+    by[g] = (by[g] || 0) + 1; out.push(x); if (out.length === n) break
+  }
+  return out
+}
+/** Apuestas de jugadores de ese partido ya elegidas al publicar. */
+const playersOf = async (m: any, k: string) => ((await dayOf(m))?.pl?.[k] || []).map(([market, sel, label, prob, est, est_book, odds]: any) => ({ market, sel, label, prob, est, est_book, odds }))
+const perMatch = (rows: any[]) => { const m = new Map<number, any[]>(); for (const x of rows) { const l = m.get(x.match.id); if (l) l.push(x); else m.set(x.match.id, [x]) } return m }
 async function singles(s: any, list: any[]) {
-  const { rows, skipped, analyzed, matches, pf } = await rowsFor(s, list), res: any = {}
+  const { rows, skipped, analyzed, matches, pf } = await rowsFor(s, list), res: any = {}, every = perMatch(rows)
   const names: any = { conservadora: 'Conservadora', equilibrada: 'Equilibrada', riesgo: 'Riesgo elevado', valor: 'Posible valor' }
   for (const cat of Object.keys(names)) {
     const best = new Map<number, any>(), con = cat === 'conservadora'
     const key = (x: any) => con ? (x.odds != null ? 10 : 0) + x.prob * (.5 + x.confidence.score / 200) : x.ev
     for (const x of rows) if (allowed(x, pf) && category(x).includes(cat)) { const b = best.get(x.match.id); if (!b || key(x) > key(b)) best.set(x.match.id, x) }
-    res[cat] = [...best.values()].sort((a, b) => con ? b.prob - a.prob : b.ev - a.ev).slice(0, 25)
+    const band = BANDS[cat], rest = band ? [...every].filter(([i]) => !best.has(i)).map(([, l]) => near(l, band, pf)[0]).filter(Boolean).sort((a, b) => worth(b) - worth(a)) : []
+    // los partidos sin ninguna selección que cumpla del todo muestran la que más se acerca, al final de la lista
+    res[cat] = await Promise.all([...[...best.values()].sort((a, b) => con ? b.prob - a.prob : b.ev - a.ev).slice(0, 25), ...rest].map(async x => ({ ...x, more: band ? extras(s, every.get(x.match.id)!, x, band, pf) : [], players: band ? await playersOf(x.match, cat) : [] })))
   }
   return { categories: res, names, matches, analyzed, skipped, sources: times(s), ev_adj: s.meta.ev_adj }
 }
@@ -171,12 +188,19 @@ async function ranking(s: any, list: any[]) {
     const raw = [25 * x.prob, 35 * ev, 15 * c.data, 15 * c.reliability, 10 * Math.max(0, 1 - w / .3)].map(v => rd(v, 1))
     return { ...x, score: rd(raw.reduce((a, b) => a + b, 0), 1), score_parts: Object.fromEntries(['Probabilidad', 'Valor esperado', 'Calidad de datos', 'Fiabilidad histórica', 'Estabilidad'].map((k, i) => [k, raw[i]])) }
   }).sort((a, b) => b.score - a.score)
-  const seen = new Set(), items = xs.filter(x => !seen.has(x.match.id) && seen.add(x.match.id)).slice(0, 10)
+  const every = perMatch(rows), seen = new Set(), items = await Promise.all(xs.filter(x => !seen.has(x.match.id) && seen.add(x.match.id)).slice(0, 10).map(async x => ({ ...x, more: extras(s, every.get(x.match.id)!, x, [.25, .95], pf), players: await playersOf(x.match, 'todas') })))
   return { items, matches, analyzed, positive: items.filter(x => x.ev > 0).length, sources: times(s), ev_adj: s.meta.ev_adj }
 }
 
 // ------------------------------------------------------------------ probabilidad conjunta
 const sdOf = (x: any) => { const p = Math.min(Math.max(x.prob, 1e-4), 1 - 1e-4), hi = Math.min(Math.max(x.range[1], 1e-4), 1 - 1e-4), L = (q: number) => Math.log(q / (1 - q)); return Math.max((L(hi) - L(p)) / 1.28, 0) }
+const RARE = 60      // con menos aciertos simulados que estos, contar es demasiado impreciso
+/** Probabilidad conjunta de muchas selecciones: el producto, corregido por la relación que hay entre cada pareja. */
+function rare(ms_: Uint8Array[], base: number) {
+  const q = ms_.map(m => Math.max(m.reduce((a, v) => a + v, 0) / NSIM, 1e-4)); let r = 0
+  for (let i = 0; i < ms_.length; i++) for (let j = 0; j < i; j++) { let n = 0; for (let k = 0; k < NSIM; k++) n += ms_[i][k] & ms_[j][k]; if (!n) return 0; r += Math.log(n / NSIM / (q[i] * q[j])) }
+  return base * Math.exp(Math.min(Math.max(r, -3), 3))
+}
 async function describe(s: any, xs: any[]) {
   const by = new Map<number, any[]>(); for (const x of xs) by.set(x.match.id, [...(by.get(x.match.id) || []), x])
   const r = rng(11), noise = new Float64Array(4000).fill(1), cors: any[] = []; let p = 1, est = 1
@@ -187,13 +211,13 @@ async function describe(s: any, xs: any[]) {
       const g = simulate(id, sim, s.meta), ids = [...new Set(ls.map(x => x.player).filter(Boolean))] as number[], b = f.bl?.data, pl = ids.length ? samplePlayers(g, b, ids, sim.mk, id) : null
       const ms_ = ls.map(x => maskOf(x.market, x.sel, g, pl)); let n = 0
       for (let i = 0; i < NSIM; i++) if (ms_.every(m => m[i])) n++
-      pj = n / NSIM
+      pj = n >= RARE ? n / NSIM : rare(ms_, pl ? ls.reduce((a, _, i) => a * Math.max(ms_[i].reduce((q, v) => q + v, 0) / NSIM, 1e-4), 1) : ls.reduce((a, x) => a * x.prob, 1))
       // la simulación aporta la relación entre selecciones; cada probabilidad suelta es la ya calibrada
       if (pl) pj = Math.min(ls.reduce((a, x, i) => a * x.prob / Math.max(ms_[i].reduce((q, v) => q + v, 0) / NSIM, 1e-4), pj), ...ls.map(x => x.prob))
       const nv = ls.reduce((a, x) => a * x.prob, 1); ej = samePrice(ls.map(x => x.est), nv, pj); const d = nv ? pj / nv - 1 : 0
-      cors.push({ match: `${ls[0].match.home.name} - ${ls[0].match.away.name}`, legs: ls.map(x => x.label), joint: rd(pj), naive: rd(nv), text: pj < 1e-4 ? 'No pueden cumplirse a la vez.' : `Correlación ${d > .02 ? 'positiva' : d < -.02 ? 'negativa' : 'casi nula'}: juntas aciertan un ${es(100 * pj)} % de las veces, frente al ${es(100 * nv)} % si fueran independientes.` })
+      cors.push({ match: `${ls[0].match.home.name} - ${ls[0].match.away.name}`, legs: ls.map(x => x.label), joint: rd(pj, 6), naive: rd(nv, 6), text: pj <= 0 ? 'No pueden cumplirse a la vez.' : `Correlación ${d > .02 ? 'positiva' : d < -.02 ? 'negativa' : 'casi nula'}: juntas aciertan un ${es(100 * pj, pj < .01 ? 2 : 1)} % de las veces, frente al ${es(100 * nv, pj < .01 ? 2 : 1)} % si fueran independientes.` })
     }
-    p *= pj; est *= ej; const q = Math.min(Math.max(pj, 1e-4), 1 - 1e-4), l = Math.log(q / (1 - q)), sd = Math.max(...ls.map(sdOf))
+    p *= pj; est *= ej; const q = Math.min(Math.max(pj, 1e-6), 1 - 1e-6), l = Math.log(q / (1 - q)), sd = Math.max(...ls.map(sdOf))
     for (let i = 0; i < 4000; i++) noise[i] *= 1 / (1 + Math.exp(-(l + sd * gauss(r))))
   }
   noise.sort()
@@ -202,13 +226,13 @@ async function describe(s: any, xs: any[]) {
   for (const x of xs) { const k = x.match.comp.name + '|' + x.market_name; g.set(k, (g.get(k) || new Set()).add(x.match.id)) }
   for (const [k, ids] of g) if (ids.size >= 3) { const [c, m] = k.split('|'); notes.push(`${ids.size} selecciones del mismo tipo (${m.toLowerCase()}) en ${c}: si el modelo se equivoca con esa liga, fallan juntas.`) }
   est = total ?? rd(est, 2)
-  return { est, est_real: xs.every(x => x.est_book), est_books: [...new Set(xs.map(x => x.est_book).filter(Boolean))].sort(), ev_est: rd(p * est - 1), legs: xs, prob: rd(p), range: [rd(noise[400]), rd(noise[3599])], naive: rd(xs.reduce((a, x) => a * x.prob, 1)), odds: total, fair: p > 1e-4 ? rd(1 / p, 2) : null, implied: total ? rd(1 / total) : null,
+  return { est, est_real: xs.every(x => x.est_book), est_books: [...new Set(xs.map(x => x.est_book).filter(Boolean))].sort(), ev_est: rd(p * est - 1), legs: xs, prob: rd(p, 6), range: [rd(noise[400], 6), rd(noise[3599], 6)], naive: rd(xs.reduce((a, x) => a * x.prob, 1), 6), odds: total, fair: p > 1e-6 ? rd(1 / p, 2) : null, implied: total ? rd(1 / total) : null,
     ev: total ? rd(xs.reduce((a, x) => a * (1 + x.ev), 1) - 1) : null, ev_raw: total ? rd(p * total - 1) : null, risk: p >= .45 ? 'Moderado' : p >= .2 ? 'Alto' : p >= .05 ? 'Muy alto' : 'Extremo', correlations: cors, notes,
     odds_note: same ? 'Con varias selecciones del mismo partido, la casa fija su propia cuota: no es el producto de las individuales.' : missing.length ? `Falta la cuota de: ${missing.join(', ')}.` : null }
 }
 
 // ------------------------------------------------------------------ combinadas
-const MODES: any = { conservadora: { name: 'Conservadora', legs: [2, 3], p: [.62, .93], odds: [1.7, 3.2], conf: 50 }, equilibrada: { name: 'Equilibrada', legs: [3, 4], p: [.42, .85], odds: [4, 9], conf: 50 }, alta: { name: 'Cuota alta', legs: [4, 6], p: [.28, .75], odds: [15, 45], conf: 45 } }
+const MODES: any = { conservadora: { name: 'Conservadora', legs: [2, 3], p: [.62, .93], odds: [1.7, 3.2], conf: 50 }, equilibrada: { name: 'Equilibrada', legs: [3, 6], p: [.42, .9], odds: [4, 9], conf: 50 }, alta: { name: 'Cuota alta', legs: [4, 9], p: [.28, .9], odds: [15, 45], conf: 45 }, muyalta: { name: 'Cuota muy alta', legs: [6, 12], p: [.28, .9], odds: [50, 300], conf: 45 } }
 export function search(xs: any[], lo: number, hi: number, nMin: number, nMax: number, k = 3, width = 900) {
   const by = new Map<number, any[]>(); for (const x of xs) by.set(x.match.id, [...(by.get(x.match.id) || []), x])
   type B = [number, number, any[]]; let beams: B[] = [[0, 0, []]]
@@ -220,7 +244,7 @@ export function search(xs: any[], lo: number, hi: number, nMin: number, nMax: nu
     beams = [...cells.values()].flatMap(v => v.sort((a, b) => b[1] - a[1]).slice(0, 4))
     if (beams.length > width) beams = beams.sort((a, b) => b[0] + b[1] - a[0] - a[1]).slice(0, width)
   }
-  const v = (b: B) => b[0] + 1.15 * b[1], ok = beams.filter(b => b[2].length >= nMin && b[2].length <= nMax && b[0] >= Math.log(lo) - 1e-9).sort((a, b) => v(b) - v(a))
+  const v = (b: B) => b[0] + 1.15 * b[1] + .1 * b[2].length, ok = beams.filter(b => b[2].length >= nMin && b[2].length <= nMax && b[0] >= Math.log(lo) - 1e-9).sort((a, b) => v(b) - v(a))
   const res: { ids: Set<string>, xs: any[] }[] = []
   for (const b of ok) {
     const ids = new Set<string>(b[2].map(x => `${x.match.id}|${x.market}|${x.sel}`)), lim = Math.max(Math.floor(ids.size / 2), 1)
@@ -229,17 +253,25 @@ export function search(xs: any[], lo: number, hi: number, nMin: number, nMax: nu
   }
   return res.map(r => r.xs)
 }
+const OTHER = 'Las casas españolas aún no han publicado cuotas suficientes para esto. Se usan también las de casas de fuera, como DraftKings: en la tuya pueden ser distintas.'
 async function combos(s: any, list: any[], b: any) {
   const { rows, analyzed, matches, pf } = await rowsFor(s, list), custom = b.mode === 'personalizada'; let cfg: any, xs: any[]
-  if (custom) { const mk = b.markets?.length ? b.markets : pf.markets, t = Math.max(+b.target || 5, 1.2); cfg = { name: 'Personalizada', legs: [2, Math.min(Math.max(b.max_legs || pf.legs, 2), 12)], p: [.05, .97], odds: [t * .9, t * 1.2], conf: 0 }; xs = rows.filter(x => mk.includes(x.market)) }
-  else { cfg = { ...MODES[b.mode] }; if (b.mode === 'conservadora') cfg.legs = [2, Math.min(3, Math.max(2, pf.legs))]; xs = rows.filter(x => allowed(x, pf, true)) }
-  xs = xs.filter(x => x.odds && x.prob >= cfg.p[0] && x.prob <= cfg.p[1] && x.confidence.score >= cfg.conf && (custom || x.ev > -.08))
-  const found = search(xs, cfg.odds[0], cfg.odds[1], cfg.legs[0], cfg.legs[1]), n = new Set(xs.map(x => x.match.id)).size
-  return { mode: b.mode, name: cfg.name, criteria: { legs: cfg.legs, odds: cfg.odds.map((x: number) => rd(x, 2)), min_prob: cfg.p[0] }, items: await Promise.all(found.map(f => describe(s, f))), matches, analyzed, candidates: xs.length,
+  if (custom) { const mk = b.markets?.length ? b.markets : pf.markets, t = Math.max(+b.target || 5, 1.2); const n = Math.min(Math.max(b.max_legs || pf.legs, 2), 12); cfg = { name: 'Personalizada', legs: [Math.max(2, Math.min(n - 1, new Set(rows.filter(x => x.odds).map(x => x.match.id)).size)), n], p: [.05, .97], odds: [t * .9, t * 1.2], conf: 0 }; xs = rows.filter(x => mk.includes(x.market)) }
+  else { cfg = { ...MODES[b.mode] }; if (b.mode === 'conservadora') cfg.legs = [2, Math.min(3, Math.max(2, pf.legs))]; xs = rows.filter(x => allowed(x, pf)) }
+  const fit = (l: any[]) => l.filter(x => x.odds && x.prob >= cfg.p[0] && x.prob <= cfg.p[1] && x.confidence.score >= cfg.conf && (custom || x.ev > -.08)), all = xs
+  xs = fit(all); let note: string | null = null
+  const go = () => search(xs, cfg.odds[0], cfg.odds[1], cfg.legs[0], cfg.legs[1]); let found = go()
+  if (!found.length && custom && cfg.legs[0] > 2) { cfg.legs[0] = 2; found = go() }      // con tantas selecciones no sale esa cuota: se prueba con menos
+  if (!found.length) {      // sin cuotas suficientes de casas españolas, se prueba con las que haya publicado cualquier otra
+    const more = fit(all.map(x => x.odds || !x.est_book ? x : { ...x, odds: x.est, book: x.est_book, odds_at: x.est_at, odds_stale: false, ev: x.ev_est, ev_raw: rd(x.prob * x.est - 1) }))
+    if (more.length > xs.length) { const old = xs; xs = more; found = go(); if (found.length) note = OTHER; else xs = old }
+  }
+  const n = new Set(xs.map(x => x.match.id)).size
+  return { mode: b.mode, name: cfg.name, criteria: { legs: cfg.legs, odds: cfg.odds.map((x: number) => rd(x, 2)), min_prob: cfg.p[0] }, items: await Promise.all(found.map(f => describe(s, f))), matches, analyzed, candidates: xs.length, note,
     why_none: found.length ? null : n < cfg.legs[0] ? `Solo ${n} partido(s) tienen selecciones con cuota real que cumplen los criterios; hacen falta al menos ${cfg.legs[0]}.` : `No hay ninguna combinación con cuota total entre ${es(cfg.odds[0])} y ${es(cfg.odds[1])} que cumpla los criterios. Añade partidos, mercados o selecciones.` }
 }
 async function evaluate(s: any, legs: any[]) {
-  if (!legs?.length || legs.length > 12 || new Set(legs.map(l => l.match_id + l.market)).size < legs.length) fail('Selecciones no válidas o repetidas en el mismo mercado.', 422)
+  if (!legs?.length || legs.length > 20 || new Set(legs.map(l => l.match_id + l.market)).size < legs.length) fail('Selecciones no válidas o repetidas en el mismo mercado.', 422)
   const list = [...new Set(legs.map(l => +l.match_id))].map(i => s.by.get(i)).filter(Boolean).map(view), { rows } = await rowsFor(s, list)
   for (const m of list) {
     const want = new Set<string>(legs.filter(l => +l.match_id === m.id && player(l.market)).map(l => l.market)); if (!want.size || m.status !== 'scheduled' || ms(m.kickoff) <= now()) continue

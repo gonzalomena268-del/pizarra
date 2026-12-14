@@ -44,7 +44,12 @@ export function useApi(path: string | null, every = 0) {
 
 const es = (n: number, d: number) => n.toLocaleString('es-ES', { minimumFractionDigits: d, maximumFractionDigits: d })
 export const num = (v: any, d = 2) => (v == null ? 'Sin dato' : es(v, d))
-export const pct = (v: any, d = 0) => (v == null ? 'Sin dato' : es(v * 100, d) + '\u00a0%')
+/** Porcentaje. Añade decimales antes que enseñar un 0 % o un 100 % que no lo son. */
+export const pct = (v: any, d = 0) => {
+  if (v == null) return 'Sin dato'
+  let n = d; if (v > 0 && v < 1) while (n < 3 && (+(v * 100).toFixed(n) === 0 || +(v * 100).toFixed(n) === 100)) n++
+  return es(v * 100, n) + '\u00a0%'
+}
 export const sgn = (v: any, d = 1) => (v == null ? 'Sin dato' : (v > 0 ? '+' : v < 0 ? '−' : '') + es(Math.abs(v * 100), d) + '\u00a0%')
 export const eur = (v: any) => (v ?? 0).toLocaleString('es-ES', { style: 'currency', currency: 'EUR' })
 export const time = (s: string) => new Date(s).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })

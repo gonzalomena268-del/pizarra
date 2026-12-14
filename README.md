@@ -58,6 +58,8 @@ La primera carga en un servidor nuevo tarda unos 15 minutos. El servidor empieza
 
 **Crear apuesta** (`/crear`) combina selecciones de un solo partido: faltas cometidas y recibidas, tiros, tiros a puerta, goles, asistencias y tarjetas de cada jugador, más los mercados del partido. Usa las estadísticas individuales de ESPN desde enero de 2026 (`sources/players.py`), reparte el total previsto de cada equipo entre sus jugadores (`engine/players.py`) y simula 40.000 partidos para la probabilidad conjunta (`engine/builder.py` y `frontend/src/sim.ts`). La primera descarga son unos 7.000 partidos. Las probabilidades suponen que el jugador es titular.
 
+Las propuestas van de 3 a 12 selecciones, en cuatro niveles de cuota, y se puede fijar el número. En Apuestas simples, cada partido muestra su mejor selección y hasta 14 opciones más del mismo nivel de riesgo, seis de ellas de jugadores.
+
 **Cuota aproximada.** Ninguna casa publica su precio de «crear apuesta». Pizarra parte de la cuota real de cada selección (`sources/prices.py`), las multiplica y descuenta la relación entre ellas. Si falta alguna, usa el margen habitual y lo marca con «≈». No es la cuota de tu casa. «Compensa desde» es otra cosa: la cuota mínima que haría falta según la probabilidad estimada.
 
 Medido con unas 60.000 selecciones de titulares y sus cuotas de apertura en DraftKings (agosto-diciembre de 2026): apostar a todas habría perdido entre un 22 % y un 54 % según el mercado. Las probabilidades de jugador combinan el modelo con ese precio, porque donde discrepan mucho suele acertar más la casa.

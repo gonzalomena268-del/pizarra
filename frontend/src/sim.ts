@@ -102,9 +102,12 @@ export function playerRows(b: any, match: any, only?: Set<string>) {
 
 // ------------------------------------------------------------------ propuestas de un solo partido
 // `price`: cuota aproximada que pagaría una casa por la combinada entera
-export const MODES: any = { segura: { name: 'Más probable', legs: 3, price: [1.5, 2.2] }, media: { name: 'Equilibrada', legs: 4, price: [2.8, 5] }, alta: { name: 'Cuota alta', legs: 5, price: [7, 14] } }
+export const MODES: any = {
+  segura: { name: 'Más probable', legs: [2, 3], price: [1.5, 2.2], each: [1.1, 1.22] }, media: { name: 'Equilibrada', legs: [4, 6], price: [2.8, 5.5], each: [1.22, 1.36] },
+  alta: { name: 'Cuota alta', legs: [6, 8], price: [7, 16], each: [1.36, 1.55] }, muyalta: { name: 'Cuota muy alta', legs: [8, 12], price: [18, 60], each: [1.55, 1.85] },
+}
 /** Cuota de varias selecciones del mismo partido: el producto, descontando lo relacionadas que están. Nunca menos que la mejor de ellas. */
-export const samePrice = (es: number[], naive: number, joint: number) => { const f = es.reduce((a, b) => a * b, 1); return Math.min(Math.max(f * naive / Math.max(joint, 1e-4), ...es), f) }
+export const samePrice = (es: number[], naive: number, joint: number) => { const f = es.reduce((a, b) => a * b, 1); return Math.min(Math.max(f * naive / Math.max(joint, 1e-6), ...es), f) }
 const pop = (v: number) => { v -= (v >>> 1) & 0x55555555; v = (v & 0x33333333) + ((v >>> 2) & 0x33333333); return (((v + (v >>> 4)) & 0x0f0f0f0f) * 0x01010101) >>> 24 }
 const W = 256, SUB = W * 32
 
@@ -114,36 +117,43 @@ export function eleven(b: any, side: string, official?: Set<number> | null) {
   if (official?.size) return ps.filter((p: any) => official.has(p.id))
   const gk = ps.filter((p: any) => p.grp === 0).slice(0, 1); return [...gk, ...ps.filter((p: any) => p.grp !== 0).slice(0, 11 - gk.length)]
 }
-export function propose(rows: any[], g: any, pl: Map<number, any>, mode: string, k = 4) {
-  const cfg = MODES[mode], [lo, hi] = cfg.price, real = rows.some(x => x.player && x.est_book)     // con cuotas de jugadores publicadas, solo se usan esas
-  const xs = rows.filter(x => x.prob >= .1 && x.prob <= .95 && x.est >= 1.1 && x.est <= hi && x.confidence.score >= 40 && (!x.player || !real || x.est_book)).map(x => {
+/** `count`: número exacto de selecciones; sin él, cada tipo usa el suyo. */
+export function propose(rows: any[], g: any, pl: Map<number, any>, mode: string, count = 0, k = 4) {
+  const cfg = MODES[mode], [least, N] = count ? [count, count] : cfg.legs, [lo, hi] = count ? cfg.each.map((v: number) => v ** count) : cfg.price
+  const real = rows.some(x => x.player && x.est_book), goal = Math.log(Math.sqrt(lo * hi)) / N     // con cuotas de jugadores publicadas, solo se usan esas
+  const xs = rows.filter(x => x.prob >= .1 && x.prob <= .95 && x.est >= 1.08 && x.est <= hi && x.confidence.score >= 40 && (!x.player || !real || x.est_book)).map((x, i) => {
     const m = maskOf(x.market, x.sel, g, pl, SUB), bits = new Int32Array(W); let n = 0; for (let i = 0; i < SUB; i++) if (m[i]) { bits[i >> 5] |= 1 << (i & 31); n++ }
-    return { x, bits, fix: x.prob / Math.max(n / SUB, 1e-3), cat: x.cat || x.market.slice(0, 2), who: x.player ?? 'equipo' }
+    return { i, n, x, bits, fix: x.prob / Math.max(n / SUB, 1e-3), cat: x.cat || x.market.slice(0, 2), who: x.player ?? 'equipo' }
   })
-  const players = xs.some(c => c.who !== 'equipo')
+  const players = xs.some(c => c.who !== 'equipo'), maxCat = Math.max(2, Math.ceil(N / 3)), maxTeam = players ? Math.floor(N / 3) + 1 : N, ease = Math.min(1, 4 / N)
+  const both = (a: Int32Array, b: Int32Array) => { let n = 0; for (let w = 0; w < W; w++) n += pop(a[w] & b[w]); return n }
+  // relación entre cada pareja: 0 si no pueden darse a la vez o si una ya incluye a la otra
+  const rel = xs.map((a, i) => Float64Array.from(xs.slice(0, i), b => { const n = both(a.bits, b.bits); return !n || n > .97 * Math.min(a.n, b.n) ? 0 : n * SUB / (a.n * b.n) }))
+  const link = (a: any, b: any) => a.i > b.i ? rel[a.i][b.i] : rel[b.i][a.i]
   type B = { ls: any[], bits: Int32Array, p: number, fix: number, v: number, q: number }
   let beam: B[] = [{ ls: [], bits: new Int32Array(W).fill(-1), p: 1, fix: 1, v: 0, q: 1 }]; const done: B[] = []
   const val = (b: B) => b.v + Math.log(b.p * b.q)      // lo que devuelve de media cada euro: así se eligen las selecciones mejor pagadas
-  for (let d = 0; d < cfg.legs; d++) {
+  const path = (b: B) => val(b) - .5 * Math.abs(Math.log(b.q) - goal * b.ls.length)     // por el camino, cerca de la cuota que se busca
+  for (let d = 0; d < N; d++) {
     const next: B[] = [], seen = new Set<string>()
     for (const b of beam) for (const c of xs) {
       if (b.ls.includes(c)) continue
       const sameWho = b.ls.filter(q => q.who === c.who).length, sameCat = b.ls.filter(q => q.cat === c.cat).length
-      if (sameWho >= 2 || sameCat >= 2 || b.ls.some(q => q.who === c.who && q.cat === c.cat)) continue
-      const id = [...b.ls, c].map(q => xs.indexOf(q)).sort((a, z) => a - z).join(); if (seen.has(id)) continue; seen.add(id)
-      let n = 0; for (let w = 0; w < W; w++) n += pop(b.bits[w] & c.bits[w])
-      const fix = b.fix * c.fix, p = Math.min(n / SUB * fix, b.p, c.x.prob)
-      if (p < .004 || (d > 0 && (p > b.p * .97 || p > c.x.prob * .97))) continue       // imposible, o una ya incluye a la otra
+      if (sameWho >= (c.who === 'equipo' ? maxTeam : 2) || sameCat >= (c.who === 'equipo' ? 2 : maxCat) || b.ls.some(q => q.who === c.who && q.cat === c.cat)) continue
+      const id = [...b.ls, c].map(q => q.i).sort((a, z) => a - z).join(); if (seen.has(id)) continue; seen.add(id)
+      if (b.ls.some(l => !link(l, c))) continue
+      const n = both(b.bits, c.bits), few = n < 60, fix = b.fix * c.fix
+      const p = Math.min(few ? b.ls.reduce((a, l) => a * link(l, c), b.p * c.x.prob) : n / SUB * fix, b.p, c.x.prob)      // con pocos casos simulados no se puede contar: se usa la relación por parejas
+      if (p < .0005 || (d > 0 && (p > b.p * .97 || p > c.x.prob * .97))) continue       // casi imposible, o una ya incluye a la otra
       const ls = [...b.ls, c], q = samePrice(ls.map(l => l.x.est), ls.reduce((a, l) => a * l.x.prob, 1), p); if (q > hi) continue
-      next.push({ ls, bits: null as any, p, fix, q, v: b.v + c.x.confidence.score / 400 + (c.who === 'equipo' ? 0 : .12) - .12 * sameCat - .2 * sameWho })
+      next.push({ ls, bits: null as any, p, fix, q, v: b.v + c.x.confidence.score / 400 + (c.who === 'equipo' ? 0 : .12) - ease * (.12 * sameCat + .2 * sameWho) })
     }
-    next.sort((a, b) => val(b) - val(a))
-    if (d > 0) done.push(...next.filter(b => b.q >= lo && (!players || b.ls.filter(l => l.who === 'equipo').length <= b.ls.length / 2)).slice(0, 400))
+    if (d + 1 >= least) done.push(...next.filter(b => b.q >= lo).sort((a, b) => val(b) - val(a)).slice(0, 400))
     // se guardan caminos variados para que las propuestas no sean todas iguales
-    const use = new Map<any, number>(); beam = next.filter(b => { const l = b.ls[b.ls.length - 1], n = use.get(l) || 0; use.set(l, n + 1); return n < 8 }).slice(0, 90)
+    const use = new Map<any, number>(); beam = next.sort((a, b) => path(b) - path(a)).filter(b => { const l = b.ls[b.ls.length - 1], n = use.get(l) || 0; use.set(l, n + 1); return n < 8 }).slice(0, 90)
     for (const b of beam) { b.bits = new Int32Array(W).fill(-1); for (const c of b.ls) for (let w = 0; w < W; w++) b.bits[w] &= c.bits[w] }
   }
-  const res: B[] = []
-  for (const b of done.sort((a, b) => val(b) - val(a))) { if (b.ls.every(l => res.filter(r => r.ls.includes(l)).length < 2) && res.every(r => r.ls.filter(l => b.ls.some(q => q.who === l.who && q.cat === l.cat)).length <= Math.floor(b.ls.length / 2))) res.push(b); if (res.length === k) break }
-  return res.map(b => b.ls.map(l => l.x))
+  const res: B[] = [], end = (b: B) => val(b) + .2 * b.ls.length       // cada selección cuesta margen: se compensa para no quedarse siempre en el mínimo
+  for (const b of done.sort((a, b) => end(b) - end(a))) { if (b.ls.every(l => res.filter(r => r.ls.includes(l)).length < (N > 5 ? 3 : 2)) && res.every(r => r.ls.filter(l => b.ls.some(q => q.who === l.who && q.cat === l.cat)).length <= Math.floor(b.ls.length / 2))) res.push(b); if (res.length === k) break }
+  return res.map(b => b.ls.map(l => l.x).sort((a, z) => z.prob - a.prob))
 }

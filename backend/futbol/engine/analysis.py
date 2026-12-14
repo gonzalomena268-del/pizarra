@@ -280,6 +280,7 @@ def market_rows(c, odds, es_only=True, with_all=True):
         q = imp.get((mk, sl))
         out.append({"market": mk, "sel": sl, "prob": round(p, 4), "prob_model": round(pm, 4), "range": STATE.range(p, STATE.sd_for(c, mk)), "fair": round(1 / p, 2),
                     "est": e["price"] if e else round(max(1 / (p * TEAM_MARGIN), 1.01), 2), "est_book": e["book"] if e else None,
+                    "est_at": e["at"] if e else None, "ev_est": STATE.ev(p, e["price"])[1] if e else None,
                     "odds": o["price"] if o else None, "book": o["book"] if o else None, "odds_at": o["at"] if o else None, "odds_stale": o["stale"] if o else None, "odds_age_h": o["age_h"] if o else None, "odds_manual": o["manual"] if o else None,
                     "implied": round(1 / o["price"], 4) if o else None, "implied_fair": round(q, 4) if q else None,
                     "edge": round(p - 1 / o["price"], 4) if o else None, "edge_fair": round(p - q, 4) if q else None, "ev_raw": STATE.ev(p, o["price"])[0] if o else None, "ev": STATE.ev(p, o["price"])[1] if o else None, "confidence": conf})

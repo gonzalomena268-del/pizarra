@@ -46,7 +46,7 @@ def rows_for(s, ms, uid, pf):
         md = match_dict(m)
         for x in market_rows(c, odds, pf["es_only"]):
             x["match"] = md; x["label"] = label(x["market"], x["sel"], md["home"]["name"], md["away"]["name"]); x["market_name"] = MARKETS[x["market"]][0]
-            x["_c"] = c; x["_m"] = m
+            x["_c"] = c; x["_m"] = m; x["_odds"] = odds
             out.append(x)
     return out, skipped
 
@@ -93,10 +93,44 @@ def category(x):
     return cats
 
 
+BANDS = {"conservadora": (0.62, 0.95), "equilibrada": (0.42, 0.68), "riesgo": (0.08, 0.42)}
+WIDE = (0.25, 0.95)
+GROUP = {m: g for g, ls in GROUPS.items() for m in ls}
+
+
+def worth(x):
+    """Valor con la mejor cuota conocida. Sin ninguna publicada, el de una cuota con el margen habitual."""
+    return x["ev_est"] if x["ev_est"] is not None else -0.12
+
+
+def near(rows, band, pf):
+    return sorted((x for x in rows if worth(x) > -0.15 and band[0] <= x["prob"] <= band[1] and allowed(x, pf) and pf["min_odds"] <= x["est"] <= pf["max_odds"]), key=lambda x: -worth(x))
+
+
+def extras(rows, main, band, pf, n=8):
+    """Otras selecciones del mismo partido con un nivel de riesgo parecido, tres por tipo como mucho."""
+    out, by = [], {GROUP[main["market"]]: 1}
+    for x in near(rows, band, pf):
+        g = GROUP[x["market"]]
+        if (x["market"], x["sel"]) == (main["market"], main["sel"]) or by.get(g, 0) >= 3:
+            continue
+        by[g] = by.get(g, 0) + 1; out.append(clean(x))
+        if len(out) == n:
+            break
+    return out
+
+
+def player_top(s, x, band):
+    b, _ = builder.build(s, x["_m"].id, x["_odds"])
+    return builder.top(b, x["match"], band) if b else []
+
+
 def singles(s, ms, user=None, per_match=1):
     pf = prefs(user)
     rows, skipped = rows_for(s, ms, user.id if user else None, pf)
-    res = {}
+    res, every = {}, {}
+    for x in rows:
+        every.setdefault(x["match"]["id"], []).append(x)
     for cat in CATS:
         best = {}
         for x in rows:
@@ -105,9 +139,12 @@ def singles(s, ms, user=None, per_match=1):
             # con cuota real primero; después, probabilidad o valor según la categoría
             key = ((x["odds"] is not None, x["prob"] * (0.5 + x["confidence"]["score"] / 200)) if cat == "conservadora" else (True, x["ev"]))
             best.setdefault(x["match"]["id"], []).append((key, x))
+        # los partidos sin ninguna selección que cumpla del todo muestran la que más se acerca, al final de la lista
+        rest = [near(l, BANDS[cat], pf)[0] for i, l in every.items() if cat in BANDS and i not in best and near(l, BANDS[cat], pf)]
         ch = [x for v in best.values() for _, x in sorted(v, key=lambda q: q[0], reverse=True)[:per_match]]
         ch.sort(key=lambda x: x["prob"] if cat == "conservadora" else x["ev"], reverse=True)
-        res[cat] = [clean(x) for x in explain(s, [dict(x) for x in ch[:25]])]
+        ch += sorted(rest, key=lambda x: -worth(x))
+        res[cat] = [{**clean(x), "more": extras(every[x["match"]["id"]], x, BANDS[cat], pf) if cat in BANDS else [], "players": player_top(s, x, BANDS[cat]) if cat in BANDS else []} for x in explain(s, [dict(x) for x in ch[:25]])]
     return {"categories": res, "names": CATS, "matches": len(ms), "analyzed": len(ms) - len(skipped), "skipped": skipped}
 
 
@@ -134,15 +171,34 @@ def ranking(s, ms, user=None, n=10):
         seen.add(x["match"]["id"]); out.append(x)
         if len(out) == n:
             break
-    return {"items": [clean(x) for x in explain(s, out)], "matches": len(ms), "analyzed": len(ms) - len(skipped), "positive": sum(x["ev"] > 0 for x in out)}
+    every = {}
+    for x in rows:
+        every.setdefault(x["match"]["id"], []).append(x)
+    return {"items": [{**clean(x), "more": extras(every[x["match"]["id"]], x, WIDE, pf), "players": player_top(s, x, WIDE)} for x in explain(s, out)], "matches": len(ms), "analyzed": len(ms) - len(skipped), "positive": sum(x["ev"] > 0 for x in out)}
 
 
 # ------------------------------------------------------------------ combinadas
 MODES = {
     "conservadora": {"name": "Conservadora", "legs": (2, 3), "p": (0.62, 0.93), "odds": (1.7, 3.2), "conf": 50},
-    "equilibrada": {"name": "Equilibrada", "legs": (3, 4), "p": (0.42, 0.85), "odds": (4.0, 9.0), "conf": 50},
-    "alta": {"name": "Cuota alta", "legs": (4, 6), "p": (0.28, 0.75), "odds": (15.0, 45.0), "conf": 45},
+    "equilibrada": {"name": "Equilibrada", "legs": (3, 6), "p": (0.42, 0.9), "odds": (4.0, 9.0), "conf": 50},
+    "alta": {"name": "Cuota alta", "legs": (4, 9), "p": (0.28, 0.9), "odds": (15.0, 45.0), "conf": 45},
+    "muyalta": {"name": "Cuota muy alta", "legs": (6, 12), "p": (0.28, 0.9), "odds": (50.0, 300.0), "conf": 45},
 }
+
+
+RARE = 60      # con menos aciertos simulados que estos, contar es demasiado impreciso
+
+
+def rare(ms, base):
+    """Probabilidad conjunta de muchas selecciones: el producto, corregido por la relación que hay entre cada pareja."""
+    q, r = [max(float(m.mean()), 1e-4) for m in ms], 0.0
+    for i in range(len(ms)):
+        for j in range(i):
+            n = float((ms[i] & ms[j]).mean())
+            if n == 0:
+                return 0.0      # incompatibles
+            r += log(n / (q[i] * q[j]))
+    return float(base * np.exp(np.clip(r, -3, 3)))
 
 
 def joint(legs):
@@ -160,18 +216,18 @@ def joint(legs):
         if len(ls) == 1:
             pj = ls[0][2]
         else:
-            mask = np.ones(NSIM, bool); naive = fix = 1.0
+            mask = np.ones(NSIM, bool); naive = fix = 1.0; ms_ = []
             b = next((x[4] for x in ls if x[4]), None); sims = builder.sample(c, b, {q[0] for x in ls if (q := builder.split(x[0]))}, c["id"]) if b else None
             for mk, sl, p, _, pb in ls:
                 h = builder.mask(sims, mk) if pb else hits(mk, sl, c["sims"])
-                mask &= h; naive *= p; fix *= p / max(float(h.mean()), 1e-4)
-            pj = float(mask.mean())
+                ms_.append(h); mask &= h; naive *= p; fix *= p / max(float(h.mean()), 1e-4)
+            pj = float(mask.mean()) if mask.sum() >= RARE else rare(ms_, naive / fix if b else naive)
             if b:     # la simulación aporta la relación entre selecciones; cada probabilidad suelta es la ya calibrada
                 pj = min(pj * fix, min(x[2] for x in ls))
-            groups.append({"id": c["id"], "legs": [(x[0], x[1]) for x in ls], "naive": round(naive, 4), "joint": round(pj, 4)})
+            groups.append({"id": c["id"], "legs": [(x[0], x[1]) for x in ls], "naive": round(naive, 6), "joint": round(pj, 6)})
         total *= pj
         sd = max((log(r[1] / (1 - r[1])) - log(p / (1 - p))) / 1.28 if pb else STATE.sd_for(c, mk) for mk, _, p, r, pb in ls)
-        q = min(max(pj, 1e-4), 1 - 1e-4)
+        q = min(max(pj, 1e-6), 1 - 1e-6)
         noise *= 1 / (1 + np.exp(-(log(q / (1 - q)) + sd * rng.standard_normal(4000))))
     return total, [float(np.quantile(noise, 0.1)), float(np.quantile(noise, 0.9))], groups
 
@@ -192,7 +248,7 @@ def describe(s, xs):
         x0 = [x for x in xs if (x["market"], x["sel"]) in g["legs"] and x["match"]["id"] == g["id"]]
         d = g["joint"] / g["naive"] - 1 if g["naive"] else 0
         cors.append({"match": f"{x0[0]['match']['home']['name']} - {x0[0]['match']['away']['name']}", "legs": [x["label"] for x in x0], "joint": g["joint"], "naive": g["naive"],
-                     "text": ("No pueden cumplirse a la vez." if g["joint"] < 1e-4 else f"Correlación {'positiva' if d > 0.02 else 'negativa' if d < -0.02 else 'casi nula'}: juntas aciertan un {100 * g['joint']:.1f}\u00a0% de las veces, frente al {100 * g['naive']:.1f}\u00a0% si fueran independientes.".replace(".", ",").replace("independientes,", "independientes."))})
+                     "text": ("No pueden cumplirse a la vez." if g["joint"] <= 0 else f"Correlación {'positiva' if d > 0.02 else 'negativa' if d < -0.02 else 'casi nula'}: juntas aciertan un {100 * g['joint']:.{2 if g['joint'] < 0.01 else 1}f}\u00a0% de las veces, frente al {100 * g['naive']:.{2 if g['joint'] < 0.01 else 1}f}\u00a0% si fueran independientes.".replace(".", ",").replace("independientes,", "independientes."))})
     comps = {}
     for x in xs:
         comps.setdefault((x["match"]["comp"]["name"], x["market_name"]), set()).add(x["match"]["id"])
@@ -203,11 +259,11 @@ def describe(s, xs):
     est = float(np.prod([x["est"] for x in xs]))
     for g in groups:      # en un mismo partido la casa descuenta la relación entre selecciones; nunca paga menos que la mejor de ellas
         es = [x["est"] for x in xs if (x["market"], x["sel"]) in g["legs"] and x["match"]["id"] == g["id"]]; full = float(np.prod(es))
-        est *= min(max(full * g["naive"] / max(g["joint"], 1e-4), max(es)), full) / full
+        est *= min(max(full * g["naive"] / max(g["joint"], 1e-6), max(es)), full) / full
     est = round(total or est, 2)
     out = {"est": est, "est_real": all(x["est_book"] for x in xs), "est_books": sorted({x["est_book"] for x in xs if x["est_book"]}), "ev_est": round(p * est - 1, 4),
-           "legs": [clean(x) for x in explain(s, [dict(x) for x in xs])], "prob": round(p, 4), "range": [round(rg[0], 4), round(rg[1], 4)], "naive": round(naive, 4), "odds": total,
-           "fair": round(1 / p, 2) if p > 1e-4 else None, "implied": round(1 / total, 4) if total else None, "ev": round((1 + float(np.prod([1 + x["ev"] for x in xs])) - 1) - 1, 4) if total else None, "ev_raw": round(p * total - 1, 4) if total else None, "risk": risk_level(p),
+           "legs": [clean(x) for x in explain(s, [dict(x) for x in xs])], "prob": round(p, 6), "range": [round(rg[0], 6), round(rg[1], 6)], "naive": round(naive, 6), "odds": total,
+           "fair": round(1 / p, 2) if p > 1e-6 else None, "implied": round(1 / total, 4) if total else None, "ev": round((1 + float(np.prod([1 + x["ev"] for x in xs])) - 1) - 1, 4) if total else None, "ev_raw": round(p * total - 1, 4) if total else None, "risk": risk_level(p),
            "correlations": cors, "notes": notes, "odds_note": ("Con varias selecciones del mismo partido, la casa fija su propia cuota: no es el producto de las individuales." if same else
                                                                f"Falta la cuota de: {', '.join(missing)}." if missing else None)}
     return out
@@ -241,7 +297,7 @@ def search(xs, lo, hi, n_min, n_max, k=3, width=900):
         if len(beams) > width:
             beams = sorted(beams, key=lambda q: -(q[0] + q[1]))[:width]
     ok = [b for b in beams if n_min <= len(b[2]) <= n_max and b[0] >= log(lo) - 1e-9]
-    ok.sort(key=lambda b: -(b[0] + b[1]) - 0.15 * b[1])   # valor esperado primero, probabilidad como desempate
+    ok.sort(key=lambda b: -(b[0] + b[1]) - 0.15 * b[1] - 0.1 * len(b[2]))   # valor esperado primero; probabilidad y número de selecciones como desempate
     res = []
     for b in ok:
         ids = {(x["match"]["id"], x["market"], x["sel"]) for x in b[2]}
@@ -252,6 +308,9 @@ def search(xs, lo, hi, n_min, n_max, k=3, width=900):
     return [r[1] for r in res]
 
 
+OTHER = "Las casas españolas aún no han publicado cuotas suficientes para esto. Se usan también las de casas de fuera, como DraftKings: en la tuya pueden ser distintas."
+
+
 def combos(s, ms, user=None, mode="conservadora", k=3, custom=None):
     pf = prefs(user)
     rows, skipped = rows_for(s, ms, user.id if user else None, pf)
@@ -259,21 +318,28 @@ def combos(s, ms, user=None, mode="conservadora", k=3, custom=None):
         c = custom or {}
         mk = [m for m in (c.get("markets") or pf["markets"]) if m in MARKETS]
         t = max(float(c.get("target") or 5), 1.2); n = int(np.clip(int(c.get("max_legs") or pf["legs"]), 2, 12))
-        cfg = {"name": "Personalizada", "legs": (2, n), "p": (0.05, 0.97), "odds": (t * 0.9, t * 1.2), "conf": 0}
-        xs = [x for x in rows if x["market"] in mk and x["odds"]]
+        cfg = {"name": "Personalizada", "legs": (max(2, min(n - 1, len({x["match"]["id"] for x in rows if x["odds"]}))), n), "p": (0.05, 0.97), "odds": (t * 0.9, t * 1.2), "conf": 0}
+        xs = [x for x in rows if x["market"] in mk]
     else:
-        cfg = dict(MODES[mode]); xs = [x for x in rows if allowed(x, pf, True)]
+        cfg = dict(MODES[mode]); xs = [x for x in rows if allowed(x, pf)]
         if mode == "conservadora":
             cfg["legs"] = (2, min(3, max(2, pf["legs"])))
-    xs = [x for x in xs if x["odds"] and cfg["p"][0] <= x["prob"] <= cfg["p"][1] and x["confidence"]["score"] >= cfg["conf"] and (mode == "personalizada" or x["ev"] > -0.08)]
+    fit = lambda l: [x for x in l if x["odds"] and cfg["p"][0] <= x["prob"] <= cfg["p"][1] and x["confidence"]["score"] >= cfg["conf"] and (mode == "personalizada" or x["ev"] > -0.08)]
+    every, note = xs, None; xs = fit(every)
     found = search(xs, *cfg["odds"], *cfg["legs"], k=k)
+    if not found and mode == "personalizada" and cfg["legs"][0] > 2:      # con tantas selecciones no sale esa cuota: se prueba con menos
+        cfg["legs"] = (2, cfg["legs"][1]); found = search(xs, *cfg["odds"], *cfg["legs"], k=k)
+    if not found:       # sin cuotas suficientes de casas españolas, se prueba con las que haya publicado cualquier otra
+        more = fit([x if x["odds"] or not x["est_book"] else {**x, "odds": x["est"], "book": x["est_book"], "odds_at": x["est_at"], "odds_stale": False, "ev": x["ev_est"], "ev_raw": round(x["prob"] * x["est"] - 1, 4)} for x in every])
+        if len(more) > len(xs) and (f := search(more, *cfg["odds"], *cfg["legs"], k=k)):
+            xs, found, note = more, f, OTHER
     why = None
     if not found:
         n = len({x["match"]["id"] for x in xs})
         why = (f"Solo {n} partido(s) tienen selecciones con cuota real que cumplen los criterios; hacen falta al menos {cfg['legs'][0]}." if n < cfg["legs"][0]
                else f"No hay ninguna combinación con cuota total entre {cfg['odds'][0]:.1f} y {cfg['odds'][1]:.1f} que cumpla los criterios. Añade partidos, mercados o selecciones.".replace(".", ",", 2))
     return {"mode": mode, "name": cfg["name"], "criteria": {"legs": cfg["legs"], "odds": [round(x, 2) for x in cfg["odds"]], "min_prob": cfg["p"][0]}, "items": [describe(s, f) for f in found], "why_none": why,
-            "matches": len(ms), "analyzed": len(ms) - len(skipped), "candidates": len(xs)}
+            "matches": len(ms), "analyzed": len(ms) - len(skipped), "candidates": len(xs), "note": note}
 
 
 def evaluate(s, sels, user=None):

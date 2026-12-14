@@ -19,7 +19,7 @@ from sqlalchemy import func, select
 from . import jobs, main
 from .config import COMPS, ROOT
 from .db import Match, Prediction, Team, init_db, now, session
-from .engine import analysis, picks
+from .engine import analysis, builder, picks
 from .engine.markets import MARKETS
 from .engine.state import STATE
 
@@ -123,6 +123,8 @@ def rows_of(s, m):
         c = STATE.core(m.id, odds)
         day = {"rows": rows, "conf": conf, "txt": txt, "odds": [[o["book"], o["market"], o["sel"], o["price"], o["source"], o["at"], int(o["es"])] for o in odds if o["market"] in MARKETS], "lh": p["lh"], "la": p["la"]}
         p["sim"] = main.sim_of(c); a["bl"] = main.builder_data(s, m, odds)
+        if a["bl"]["data"]:
+            day["pl"] = {k: [list(x.values()) for x in builder.top(a["bl"]["data"], a["match"], v)] for k, v in {**picks.BANDS, "todas": picks.WIDE}.items()}
     else:
         day = None
     a.pop("odds"); a["cmp"] = cmp

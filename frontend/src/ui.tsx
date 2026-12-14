@@ -114,14 +114,24 @@ export function Pick({ x, rank }: any) {
       <Figures x={x} />
     </div>
     <Why x={x} />
+    <More x={x} />
   </article>
 }
+/** Otras opciones del mismo partido, para no quedarse con una sola. */
+function More({ x }: any) {
+  const [all, setAll] = useState(false), m = x.match, a = x.more || [], b = x.players || [], n = a.length + b.length - Math.min(a.length, 4) - Math.min(b.length, 3)
+  const List = ({ t, xs }: any) => xs.length > 0 && <><h4 className="font-semibold text-sm mt-2 mb-1 first:mt-0">{t}</h4>
+    <ul className="divide-y divide-line">{xs.map((y: any) => <li key={y.market + y.sel} className="py-1.5 flex items-center gap-3"><span className="min-w-0 flex-1 leading-snug">{y.label}<span className="block text-[13px] text-mute">{(y.odds ? y.book || y.est_book : y.est_book) || 'cuota aproximada'}</span></span><span className="num text-right leading-tight whitespace-nowrap">{price(y)}<span className="block text-[13px] text-mute">{pct(y.prob)}</span></span><AddBtn x={y} m={m} small /></li>)}</ul></>
+  return <div className="border-t border-line px-4 py-3"><List t="Más opciones de este partido" xs={all ? a : a.slice(0, 4)} /><List t="Jugadores, si salen de titulares" xs={all ? b : b.slice(0, 3)} />
+    <div className="flex flex-wrap gap-2 mt-2">{n > 0 && <Btn className="!min-h-10 !text-sm" onClick={() => setAll(!all)}>{all ? 'Ver menos' : `Ver ${n} más`}</Btn>}<Link to={'/crear/' + m.id} className="inline-flex items-center gap-1.5 rounded-lg px-3 min-h-10 text-sm bg-raise text-soft hover:text-ink hover:bg-line"><Icon n="slip" s={17} />Crear apuesta</Link></div></div>
+}
+
 /** Cuota real de una casa o, si ninguna la ha publicado, la habitual con «≈» delante. */
 export const price = (x: any) => x.odds ? num(x.odds) : !x.est_book && x.est > 30 ? '—' : (x.est_book ? '' : '≈ ') + num(x.est)
 export const Figures = ({ x }: any) => <dl className="grid grid-cols-4 gap-2 mt-3 num">
   {[['Probabilidad', pct(x.prob, 1), `${Math.round(x.range[0] * 100)} a ${pct(x.range[1])}`], ['Cuota', price(x), x.book ? <>{x.book}{x.odds_stale && <span className="block text-warn">del {stamp(x.odds_at)}</span>}</> : x.est_book || 'aproximada'], ['Compensa desde', num(x.fair), '']].map(([a, b, c]: any) =>
     <div key={a}><dt className="text-[13px] text-mute leading-tight">{a}</dt><dd className="font-semibold text-[17px]">{b}</dd><dd className="text-[12px] text-mute leading-tight">{c}</dd></div>)}
-  <div><dt className="text-[13px] text-mute leading-tight" title="Valor esperado por cada euro apostado">Valor<span className="hidden sm:inline"> esperado</span></dt><dd className="text-[17px]"><Ev v={x.ev} className="!font-semibold" /></dd>{x.ev_raw != null && <dd className="text-[12px] text-mute leading-tight">{sgn(x.ev_raw)} sin corregir</dd>}</div>
+  <div><dt className="text-[13px] text-mute leading-tight" title="Valor esperado por cada euro apostado">Valor<span className="hidden sm:inline"> esperado</span></dt><dd className="text-[17px]"><Ev v={x.ev ?? x.ev_est} className="!font-semibold" /></dd>{x.ev_raw != null && <dd className="text-[12px] text-mute leading-tight">{sgn(x.ev_raw)} sin corregir</dd>}</div>
 </dl>
 export const Why = ({ x, open = false }: any) => <details className="border-t border-line group" open={open}>
   <summary className="px-4 min-h-11 flex items-center justify-between text-sm text-soft hover:text-ink"><span className="flex items-center gap-3"><Conf c={x.confidence} /></span><span className="flex items-center gap-1">Por qué y riesgos <Icon n="down" s={16} className="group-open:rotate-180 transition-transform" /></span></summary>

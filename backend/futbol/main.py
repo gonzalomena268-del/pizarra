@@ -295,7 +295,7 @@ class ComboReq(BaseModel):
     end: str
     comps: str = ""
     ids: List[int] = Field([], max_length=400)
-    mode: str = Field(pattern="^(conservadora|equilibrada|alta|personalizada)$")
+    mode: str = Field(pattern="^(conservadora|equilibrada|alta|muyalta|personalizada)$")
     markets: List[str] = []
     target: float = Field(5, ge=1.2, le=1000)
     max_legs: int = Field(4, ge=2, le=12)
@@ -319,7 +319,7 @@ def good(l):
 
 
 class EvalReq(BaseModel):
-    legs: List[Sel] = Field(min_length=1, max_length=12)
+    legs: List[Sel] = Field(min_length=1, max_length=20)
 
 
 @app.post("/api/combos/evaluate")

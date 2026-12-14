@@ -165,6 +165,20 @@ def rows(b, match, only=None):
     return res
 
 
+def top(b, match, band, n=6):
+    """Las apuestas de jugadores mejor pagadas de un nivel de riesgo: habituales, una por jugador y dos por estadística como mucho."""
+    real = any(x[1] for p in b["players"] for x in p["px"]); side = {p["id"]: p for p in b["players"]}; out, who, by = [], set(), {}
+    ok = [x for x in rows(b, match) if band[0] <= x["prob"] <= band[1] and 1.15 <= x["est"] <= 15 and x["confidence"]["score"] >= 40 and (x["est_book"] or not real) and side[x["player"]]["starts"] >= 0.6 * side[x["player"]]["of"]]
+    for x in sorted(ok, key=lambda x: -x["prob"] * x["est"]):
+        k = split(x["market"])[1]
+        if x["player"] in who or by.get(k, 0) >= 2:
+            continue
+        who.add(x["player"]); by[k] = by.get(k, 0) + 1; out.append({f: x[f] for f in ("market", "sel", "label", "prob", "est", "est_book", "odds")})
+        if len(out) == n:
+            break
+    return out
+
+
 def sample(core, b, pids, seed):
     """Estadísticas simuladas de los jugadores elegidos, ligadas a los goles y tarjetas de cada partido simulado."""
     rng = np.random.default_rng(seed + 5); g = core["sims"]; out = {}; phi, (c0, c1) = b["phi"], b["card"]

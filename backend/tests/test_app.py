@@ -281,3 +281,23 @@ def test_combo_price_is_what_a_house_pays(c, per):
     ps = [p for p in b["players"] if p["grp"] > 1][:3]; legs = [{"match_id": mid, "market": f"J{p['id']}.FC0.5", "sel": "over"} for p in ps]
     r = c.post("/api/combos/evaluate", json={"legs": legs}).json(); es = [x["est"] for x in r["legs"]]
     assert r["odds"] is None and max(es) <= r["est"] + 0.01 and r["est"] <= np.prod(es) + 0.01 and r["est"] < r["fair"] and r["ev_est"] == pytest.approx(r["prob"] * r["est"] - 1, abs=0.01)
+
+
+def test_many_options_and_long_combos(c, per):
+    """Cada partido ofrece varias opciones y se pueden combinar doce del mismo partido sin que la probabilidad se quede en cero."""
+    d = c.get("/api/singles", params=per).json()["categories"]
+    for cat in ("conservadora", "equilibrada", "riesgo"):
+        for x in d[cat]:
+            ks = [(y["market"], y["sel"]) for y in [x, *x["more"]]]
+            assert len(set(ks)) == len(ks) and all(y["est"] > 1 for y in x["more"])
+    assert any(len(x["more"]) >= 5 for x in d["riesgo"]) and any(len(x["players"]) >= 4 for x in d["equilibrada"])
+    if STATE.shares is None:
+        pytest.skip("sin datos de jugadores")
+    ms = [m for m in c.get("/api/matches", params=per).json()["items"] if m.get("p")]
+    b = next(x for x in (c.get(f"/api/builder/{m['id']}").json() for m in ms) if x["data"]); ps = [p for p in b["data"]["players"] if p["grp"] > 0][:12]
+    legs = [{"match_id": b["match"]["id"], "market": f"J{p['id']}.FC0.5", "sel": "over"} for p in ps]
+    r = c.post("/api/combos/evaluate", json={"legs": legs}).json(); naive = np.prod([x["prob"] for x in r["legs"]])
+    assert 0 < r["prob"] == pytest.approx(naive, rel=0.6) and max(x["est"] for x in r["legs"]) < r["est"] < r["fair"]
+    bad = [{"match_id": b["match"]["id"], "market": "OU1.5", "sel": "under"}, {"match_id": b["match"]["id"], "market": "OU2.5", "sel": "over"}]
+    assert c.post("/api/combos/evaluate", json={"legs": bad}).json()["prob"] == 0
+    assert c.post("/api/combos", json={**per, "mode": "muyalta"}).status_code == 200
