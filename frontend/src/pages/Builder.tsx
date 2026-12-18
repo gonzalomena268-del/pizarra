@@ -82,7 +82,7 @@ function Idea({ name, list, m }: any) {
     {!list ? <p className="text-mute py-8 text-center pulse">Buscando…</p> : !xs ? <p className="text-mute py-4">Con lo que has marcado no sale ninguna de este tipo. Activa más opciones arriba o cambia el número de selecciones.</p> : <>
       <p className="text-sm text-mute num">{r ? <>Aciertas el <b className="text-ink font-semibold">{pct(r.prob, r.prob < .1 ? 1 : 0)}</b> de las veces. Solo compensaría si te pagaran {num(r.fair)} o más.</> : 'Calculando…'}</p>
       <ul className="divide-y divide-line my-2">{xs.map((x: any) => <li key={x.market + x.sel} className="py-2 flex justify-between gap-3"><span>{x.label}</span><span className="num text-right shrink-0">{price(x)}<span className="block text-[13px] text-mute">{pct(x.prob)}</span></span></li>)}</ul>
-      <div className="flex gap-2 mt-auto pt-1"><Btn kind="main" className="flex-1" onClick={() => { slip.set(xs.map((x: any) => leg(x, m))); slip.setOpen(true) }}>Usar esta</Btn>{list.length > 1 && <Btn onClick={() => setI(i + 1)}>Otra</Btn>}</div></>}
+      <div className="flex gap-2 mt-auto pt-1"><Btn kind="main" className="flex-1" onClick={() => { slip.add(xs.map((x: any) => leg(x, m))); slip.setOpen(true) }}>Usar esta</Btn>{list.length > 1 && <Btn onClick={() => setI(i + 1)}>Otra</Btn>}</div></>}
   </Panel>
 }
 
@@ -92,7 +92,7 @@ function Own({ d, rows, off }: any) {
   const has = (x: any) => slip.legs.some((l: any) => l.match_id === m.id && l.market === x.market && l.sel === x.sel)
   const tap = (x: any) => {     // una sola línea por jugador y estadística
     const same = x.player ? (l: any) => l.match_id === m.id && l.market.startsWith(`J${x.player}.${x.cat}`) : (l: any) => l.match_id === m.id && l.market === x.market
-    slip.set((v: any[]) => has(x) ? v.filter(l => !same(l)) : [...v.filter(l => !same(l)), leg(x, m)].slice(-20))
+    slip.toggle(leg(x, m), same)
   }
   const ps = tab === 'team' ? [] : b.players.filter((p: any) => p.side === tab && (!off[tab] || off[tab].has(p.id))).map((p: any) => ({ p, xs: rows.filter((x: any) => x.player === p.id && x.cat === st) })).sort((a: any, z: any) => off[tab] ? z.xs[0].prob - a.xs[0].prob : +(z.p.starts / z.p.of >= .5) - +(a.p.starts / a.p.of >= .5) || z.xs[0].prob - a.xs[0].prob)
   const none = off[tab] ? d.lineups[tab].players.filter((p: any) => p.starter && !b.players.some((q: any) => q.id === +p.id)).map((p: any) => p.name) : []
