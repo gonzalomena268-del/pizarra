@@ -1822,3 +1822,13 @@ created_at,comp,season,kickoff,home,away,market,sel,line,prob,prob_model,price,b
 2026-12-19T09:46:37.037531+00:00,P1,2026,2026-12-20T20:30:00+00:00,Santa Clara,Vitória de Guimaraes,CA4.5,over,"Más de 4,5 tarjetas",0.6953,0.6953,,,Media,,pz-202612131754
 2026-12-19T09:46:37.037557+00:00,P1,2026,2026-12-20T20:30:00+00:00,Santa Clara,Vitória de Guimaraes,1X2,X,Empate,0.296,0.3089,3.25,Bet365,Alta,riesgo,pz-202612131754
 2026-12-19T09:46:37.037582+00:00,P1,2026,2026-12-20T20:30:00+00:00,Santa Clara,Vitória de Guimaraes,DC,12,Santa Clara o Vitória de Guimaraes,0.704,0.6911,1.333,Bet365,Alta,conservadora,pz-202612131754
+2026-12-20T07:01:28.114514+00:00,T1,2026,2026-12-21T17:00:00+00:00,Trabzonspor,Kocaelispor,1X2,1,Gana Trabzonspor,0.6713,0.6094,1.46,bwin,Alta,conservadora,pz-202612131754
+2026-12-20T07:01:28.114602+00:00,T1,2026,2026-12-21T17:00:00+00:00,Trabzonspor,Kocaelispor,OU2.5,over,"Más de 2,5 goles",0.5991,0.4762,1.6,Bet365,Media,,pz-202612131754
+2026-12-20T07:01:28.114628+00:00,T1,2026,2026-12-21T17:00:00+00:00,Trabzonspor,Kocaelispor,BTTS,yes,Ambos marcan,0.5224,0.4616,,,Media,,pz-202612131754
+2026-12-20T07:01:28.114657+00:00,T1,2026,2026-12-21T17:00:00+00:00,Trabzonspor,Kocaelispor,CO9.5,under,"Menos de 9,5 córneres",0.5134,0.5134,,,Media,,pz-202612131754
+2026-12-20T07:01:28.114677+00:00,T1,2026,2026-12-21T17:00:00+00:00,Trabzonspor,Kocaelispor,CA4.5,under,"Menos de 4,5 tarjetas",0.5611,0.5611,,,Media,,pz-202612131754
+2026-12-20T07:01:28.114714+00:00,P1,2026,2026-12-21T18:45:00+00:00,Rio Ave,Benfica,1X2,2,Gana Benfica,0.8998,0.7897,1.1,Bet365,Media,,pz-202612131754
+2026-12-20T07:01:28.114733+00:00,P1,2026,2026-12-21T18:45:00+00:00,Rio Ave,Benfica,OU2.5,over,"Más de 2,5 goles",0.7578,0.7165,1.29,Bet365,Media,conservadora,pz-202612131754
+2026-12-20T07:01:28.114749+00:00,P1,2026,2026-12-21T18:45:00+00:00,Rio Ave,Benfica,BTTS,yes,Ambos marcan,0.5094,0.5339,,,Media,,pz-202612131754
+2026-12-20T07:01:28.114765+00:00,P1,2026,2026-12-21T18:45:00+00:00,Rio Ave,Benfica,CO9.5,over,"Más de 9,5 córneres",0.5976,0.5976,,,Media,,pz-202612131754
+2026-12-20T07:01:28.114780+00:00,P1,2026,2026-12-21T18:45:00+00:00,Rio Ave,Benfica,CA4.5,under,"Menos de 4,5 tarjetas",0.6223,0.6223,,,Media,,pz-202612131754
