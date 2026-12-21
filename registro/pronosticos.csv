@@ -1863,3 +1863,14 @@ created_at,comp,season,kickoff,home,away,market,sel,line,prob,prob_model,price,b
 2026-12-21T07:35:23.969382+00:00,P1,2026,2026-12-22T18:45:00+00:00,Braga,Académico de Viseu,CO9.5,under,"Menos de 9,5 córneres",0.5219,0.5219,,,Media,,pz-202612201912
 2026-12-21T07:35:23.969402+00:00,P1,2026,2026-12-22T18:45:00+00:00,Braga,Académico de Viseu,CA4.5,under,"Menos de 4,5 tarjetas",0.537,0.537,,,Media,,pz-202612201912
 2026-12-21T07:35:23.969421+00:00,P1,2026,2026-12-22T18:45:00+00:00,Braga,Académico de Viseu,DC,12,Braga o Académico de Viseu,0.8102,0.7789,1.182,Bet365,Media,conservadora,pz-202612201912
+2026-12-21T10:09:51.162169+00:00,E2,2026,2026-12-22T19:45:00+00:00,Mansfield Town,Leyton Orient,1X2,1,Gana Mansfield Town,0.4687,0.4807,,,Alta,,pz-202612201912
+2026-12-21T10:09:51.162269+00:00,E2,2026,2026-12-22T19:45:00+00:00,Mansfield Town,Leyton Orient,OU2.5,over,"Más de 2,5 goles",0.5933,0.5053,,,Media,,pz-202612201912
+2026-12-21T10:09:51.162325+00:00,E2,2026,2026-12-22T19:45:00+00:00,Mansfield Town,Leyton Orient,BTTS,yes,Ambos marcan,0.5968,0.5405,,,Media,,pz-202612201912
+2026-12-21T10:09:51.162358+00:00,E2,2026,2026-12-22T19:45:00+00:00,Mansfield Town,Leyton Orient,CO9.5,over,"Más de 9,5 córneres",0.5438,0.5438,,,Media,,pz-202612201912
+2026-12-21T10:09:51.162387+00:00,E2,2026,2026-12-22T19:45:00+00:00,Mansfield Town,Leyton Orient,CA4.5,under,"Menos de 4,5 tarjetas",0.6351,0.6351,,,Media,,pz-202612201912
+2026-12-21T10:09:51.162463+00:00,P1,2026,2026-12-22T20:45:00+00:00,Sporting CP,Estoril,1X2,1,Gana Sporting CP,0.8359,0.8142,1.17,Bet365,Alta,conservadora,pz-202612201912
+2026-12-21T10:09:51.162496+00:00,P1,2026,2026-12-22T20:45:00+00:00,Sporting CP,Estoril,OU2.5,over,"Más de 2,5 goles",0.6677,0.6677,,,Media,,pz-202612201912
+2026-12-21T10:09:51.162525+00:00,P1,2026,2026-12-22T20:45:00+00:00,Sporting CP,Estoril,BTTS,no,No marcan ambos,0.5324,0.518,,,Media,,pz-202612201912
+2026-12-21T10:09:51.162552+00:00,P1,2026,2026-12-22T20:45:00+00:00,Sporting CP,Estoril,CO9.5,over,"Más de 9,5 córneres",0.5285,0.5285,,,Media,,pz-202612201912
+2026-12-21T10:09:51.162578+00:00,P1,2026,2026-12-22T20:45:00+00:00,Sporting CP,Estoril,CA4.5,under,"Menos de 4,5 tarjetas",0.613,0.613,,,Alta,,pz-202612201912
+2026-12-21T10:09:51.162604+00:00,P1,2026,2026-12-22T20:45:00+00:00,Sporting CP,Estoril,OU3.5,under,"Menos de 3,5 goles",0.5525,0.5492,1.875,Bet365,Media,equilibrada,pz-202612201912
