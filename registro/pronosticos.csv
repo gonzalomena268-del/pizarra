@@ -1857,3 +1857,9 @@ created_at,comp,season,kickoff,home,away,market,sel,line,prob,prob_model,price,b
 2026-12-20T09:45:20.276298+00:00,P1,2026,2026-12-21T20:45:00+00:00,FC Famalicao,FC Porto,CO9.5,under,"Menos de 9,5 córneres",0.5263,0.5263,,,Media,,pz-202612131754
 2026-12-20T09:45:20.276318+00:00,P1,2026,2026-12-21T20:45:00+00:00,FC Famalicao,FC Porto,CA4.5,over,"Más de 4,5 tarjetas",0.5073,0.5073,,,Media,,pz-202612131754
 2026-12-20T09:45:20.276338+00:00,P1,2026,2026-12-21T20:45:00+00:00,FC Famalicao,FC Porto,DC,12,FC Famalicao o FC Porto,0.8015,0.7536,1.2,Bet365,Alta,conservadora,pz-202612131754
+2026-12-21T07:35:23.969244+00:00,P1,2026,2026-12-22T18:45:00+00:00,Braga,Académico de Viseu,1X2,1,Gana Braga,0.7154,0.6281,1.39,Bet365,Media,,pz-202612201912
+2026-12-21T07:35:23.969330+00:00,P1,2026,2026-12-22T18:45:00+00:00,Braga,Académico de Viseu,OU2.5,over,"Más de 2,5 goles",0.5748,0.5933,,,Media,,pz-202612201912
+2026-12-21T07:35:23.969360+00:00,P1,2026,2026-12-22T18:45:00+00:00,Braga,Académico de Viseu,BTTS,yes,Ambos marcan,0.5297,0.5644,,,Media,,pz-202612201912
+2026-12-21T07:35:23.969382+00:00,P1,2026,2026-12-22T18:45:00+00:00,Braga,Académico de Viseu,CO9.5,under,"Menos de 9,5 córneres",0.5219,0.5219,,,Media,,pz-202612201912
+2026-12-21T07:35:23.969402+00:00,P1,2026,2026-12-22T18:45:00+00:00,Braga,Académico de Viseu,CA4.5,under,"Menos de 4,5 tarjetas",0.537,0.537,,,Media,,pz-202612201912
+2026-12-21T07:35:23.969421+00:00,P1,2026,2026-12-22T18:45:00+00:00,Braga,Académico de Viseu,DC,12,Braga o Académico de Viseu,0.8102,0.7789,1.182,Bet365,Media,conservadora,pz-202612201912
