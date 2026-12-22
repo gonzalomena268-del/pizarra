@@ -1879,3 +1879,13 @@ created_at,comp,season,kickoff,home,away,market,sel,line,prob,prob_model,price,b
 2026-12-22T07:18:21.329947+00:00,G1,2026,2026-12-23T18:00:00+00:00,Olympiacos,AEK Athens,BTTS,yes,Ambos marcan,0.5129,0.4848,,,Media,,pz-202612201912
 2026-12-22T07:18:21.329965+00:00,G1,2026,2026-12-23T18:00:00+00:00,Olympiacos,AEK Athens,CO9.5,under,"Menos de 9,5 córneres",0.5528,0.5528,,,Media,,pz-202612201912
 2026-12-22T07:18:21.329982+00:00,G1,2026,2026-12-23T18:00:00+00:00,Olympiacos,AEK Athens,CA4.5,over,"Más de 4,5 tarjetas",0.5366,0.5366,,,Media,,pz-202612201912
+2026-12-22T09:58:44.224460+00:00,SC1,2026,2026-12-23T19:30:00+00:00,Arbroath,Inverness Caledonian Thistle,1X2,2,Gana Inverness Caledonian Thistle,0.5823,0.4669,1.73,bwin,Alta,equilibrada,pz-202612201912
+2026-12-22T09:58:44.224607+00:00,SC1,2026,2026-12-23T19:30:00+00:00,Arbroath,Inverness Caledonian Thistle,OU2.5,over,"Más de 2,5 goles",0.5195,0.4603,1.8,Bet365,Media,,pz-202612201912
+2026-12-22T09:58:44.224633+00:00,SC1,2026,2026-12-23T19:30:00+00:00,Arbroath,Inverness Caledonian Thistle,BTTS,yes,Ambos marcan,0.5201,0.5058,,,Media,,pz-202612201912
+2026-12-22T09:58:44.224651+00:00,SC1,2026,2026-12-23T19:30:00+00:00,Arbroath,Inverness Caledonian Thistle,CO9.5,under,"Menos de 9,5 córneres",0.5458,0.5458,,,Media,,pz-202612201912
+2026-12-22T09:58:44.224668+00:00,SC1,2026,2026-12-23T19:30:00+00:00,Arbroath,Inverness Caledonian Thistle,CA4.5,under,"Menos de 4,5 tarjetas",0.5732,0.5732,,,Media,,pz-202612201912
+2026-12-22T09:58:44.224705+00:00,SC1,2026,2026-12-23T19:45:00+00:00,Ayr United,Greenock Morton,1X2,1,Gana Ayr United,0.5943,0.523,1.6,Bet365,Alta,,pz-202612201912
+2026-12-22T09:58:44.224721+00:00,SC1,2026,2026-12-23T19:45:00+00:00,Ayr United,Greenock Morton,OU2.5,over,"Más de 2,5 goles",0.5357,0.5161,1.8,Bet365,Media,equilibrada,pz-202612201912
+2026-12-22T09:58:44.224737+00:00,SC1,2026,2026-12-23T19:45:00+00:00,Ayr United,Greenock Morton,BTTS,yes,Ambos marcan,0.5356,0.5381,,,Media,,pz-202612201912
+2026-12-22T09:58:44.224752+00:00,SC1,2026,2026-12-23T19:45:00+00:00,Ayr United,Greenock Morton,CO9.5,over,"Más de 9,5 córneres",0.5016,0.5016,,,Media,,pz-202612201912
+2026-12-22T09:58:44.224766+00:00,SC1,2026,2026-12-23T19:45:00+00:00,Ayr United,Greenock Morton,CA4.5,under,"Menos de 4,5 tarjetas",0.6253,0.6253,,,Alta,,pz-202612201912
