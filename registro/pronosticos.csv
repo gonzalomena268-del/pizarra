@@ -1874,3 +1874,8 @@ created_at,comp,season,kickoff,home,away,market,sel,line,prob,prob_model,price,b
 2026-12-21T10:09:51.162552+00:00,P1,2026,2026-12-22T20:45:00+00:00,Sporting CP,Estoril,CO9.5,over,"Más de 9,5 córneres",0.5285,0.5285,,,Media,,pz-202612201912
 2026-12-21T10:09:51.162578+00:00,P1,2026,2026-12-22T20:45:00+00:00,Sporting CP,Estoril,CA4.5,under,"Menos de 4,5 tarjetas",0.613,0.613,,,Alta,,pz-202612201912
 2026-12-21T10:09:51.162604+00:00,P1,2026,2026-12-22T20:45:00+00:00,Sporting CP,Estoril,OU3.5,under,"Menos de 3,5 goles",0.5525,0.5492,1.875,Bet365,Media,equilibrada,pz-202612201912
+2026-12-22T07:18:21.329842+00:00,G1,2026,2026-12-23T18:00:00+00:00,Olympiacos,AEK Athens,1X2,1,Gana Olympiacos,0.5239,0.5042,,,Alta,,pz-202612201912
+2026-12-22T07:18:21.329917+00:00,G1,2026,2026-12-23T18:00:00+00:00,Olympiacos,AEK Athens,OU2.5,over,"Más de 2,5 goles",0.521,0.4622,,,Media,,pz-202612201912
+2026-12-22T07:18:21.329947+00:00,G1,2026,2026-12-23T18:00:00+00:00,Olympiacos,AEK Athens,BTTS,yes,Ambos marcan,0.5129,0.4848,,,Media,,pz-202612201912
+2026-12-22T07:18:21.329965+00:00,G1,2026,2026-12-23T18:00:00+00:00,Olympiacos,AEK Athens,CO9.5,under,"Menos de 9,5 córneres",0.5528,0.5528,,,Media,,pz-202612201912
+2026-12-22T07:18:21.329982+00:00,G1,2026,2026-12-23T18:00:00+00:00,Olympiacos,AEK Athens,CA4.5,over,"Más de 4,5 tarjetas",0.5366,0.5366,,,Media,,pz-202612201912
