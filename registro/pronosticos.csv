@@ -2235,3 +2235,20 @@ created_at,comp,season,kickoff,home,away,market,sel,line,prob,prob_model,price,b
 2026-12-25T10:30:26.457196+00:00,E0,2026,2026-12-26T20:00:00+00:00,Newcastle United,Manchester City,CA4.5,under,"Menos de 4,5 tarjetas",0.5401,0.5401,,,Alta,,pz-202612201912
 2026-12-25T10:30:26.457215+00:00,E0,2026,2026-12-26T20:00:00+00:00,Newcastle United,Manchester City,1X2,X,Empate,0.2438,0.256,4.0,bwin,Alta,riesgo,pz-202612201912
 2026-12-25T10:30:26.457235+00:00,E0,2026,2026-12-26T20:00:00+00:00,Newcastle United,Manchester City,DC,X2,Empate o Manchester City,0.7799,0.776,1.25,Bet365,Alta,conservadora,pz-202612201912
+2026-12-26T01:11:56.193780+00:00,I2,2026,2026-12-27T11:30:00+00:00,Modena,Palermo,1X2,1,Gana Modena,0.4316,0.3999,2.2,bwin,Alta,,pz-202612201912
+2026-12-26T01:11:56.193882+00:00,I2,2026,2026-12-27T11:30:00+00:00,Modena,Palermo,OU2.5,over,"Más de 2,5 goles",0.5281,0.5269,1.85,Bet365,Media,equilibrada,pz-202612201912
+2026-12-26T01:11:56.193920+00:00,I2,2026,2026-12-27T11:30:00+00:00,Modena,Palermo,BTTS,yes,Ambos marcan,0.5807,0.5688,,,Media,,pz-202612201912
+2026-12-26T01:11:56.193951+00:00,I2,2026,2026-12-27T11:30:00+00:00,Modena,Palermo,CO9.5,under,"Menos de 9,5 córneres",0.518,0.518,,,Media,,pz-202612201912
+2026-12-26T01:11:56.193979+00:00,I2,2026,2026-12-27T11:30:00+00:00,Modena,Palermo,CA4.5,under,"Menos de 4,5 tarjetas",0.5141,0.5141,,,Alta,,pz-202612201912
+2026-12-26T01:11:56.194011+00:00,I2,2026,2026-12-27T11:30:00+00:00,Modena,Palermo,1X2,X,Empate,0.3051,0.2784,3.2,DraftKings,Alta,riesgo,pz-202612201912
+2026-12-26T01:11:56.194082+00:00,SC0,2026,2026-12-27T12:00:00+00:00,Heart of Midlothian,Hibernian,1X2,1,Gana Heart of Midlothian,0.6157,0.6213,1.531,Bet365,Alta,,pz-202612201912
+2026-12-26T01:11:56.194113+00:00,SC0,2026,2026-12-27T12:00:00+00:00,Heart of Midlothian,Hibernian,OU2.5,over,"Más de 2,5 goles",0.5949,0.5743,1.57,Bet365,Media,,pz-202612201912
+2026-12-26T01:11:56.194141+00:00,SC0,2026,2026-12-27T12:00:00+00:00,Heart of Midlothian,Hibernian,BTTS,yes,Ambos marcan,0.5649,0.5534,,,Media,,pz-202612201912
+2026-12-26T01:11:56.194167+00:00,SC0,2026,2026-12-27T12:00:00+00:00,Heart of Midlothian,Hibernian,CO9.5,over,"Más de 9,5 córneres",0.61,0.61,,,Media,,pz-202612201912
+2026-12-26T01:11:56.194193+00:00,SC0,2026,2026-12-27T12:00:00+00:00,Heart of Midlothian,Hibernian,CA4.5,under,"Menos de 4,5 tarjetas",0.6132,0.6132,,,Alta,,pz-202612201912
+2026-12-26T01:11:56.194219+00:00,SC0,2026,2026-12-27T12:00:00+00:00,Heart of Midlothian,Hibernian,DC,1X,Heart of Midlothian o empate,0.8387,0.8514,1.167,Bet365,Alta,conservadora,pz-202612201912
+2026-12-26T01:11:56.194279+00:00,B1,2026,2026-12-27T12:30:00+00:00,Anderlecht,Sint-Truidense,1X2,1,Gana Anderlecht,0.5256,0.4821,1.833,DraftKings,Alta,equilibrada,pz-202612201912
+2026-12-26T01:11:56.194308+00:00,B1,2026,2026-12-27T12:30:00+00:00,Anderlecht,Sint-Truidense,OU2.5,over,"Más de 2,5 goles",0.6273,0.5715,1.53,Bet365,Media,conservadora,pz-202612201912
+2026-12-26T01:11:56.194333+00:00,B1,2026,2026-12-27T12:30:00+00:00,Anderlecht,Sint-Truidense,BTTS,yes,Ambos marcan,0.6267,0.5991,,,Media,,pz-202612201912
+2026-12-26T01:11:56.194361+00:00,B1,2026,2026-12-27T12:30:00+00:00,Anderlecht,Sint-Truidense,CO9.5,over,"Más de 9,5 córneres",0.569,0.569,,,Media,,pz-202612201912
+2026-12-26T01:11:56.194387+00:00,B1,2026,2026-12-27T12:30:00+00:00,Anderlecht,Sint-Truidense,CA4.5,under,"Menos de 4,5 tarjetas",0.5695,0.5695,,,Media,,pz-202612201912
